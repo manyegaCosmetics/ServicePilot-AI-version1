@@ -3,8 +3,22 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
+import {
+  resolveAppEnvironment,
+  resolveBackendFirebaseConfig,
+  resolveFrontendFirebaseConfig,
+} from './src/lib/firebaseConfig.ts';
 
 export default defineConfig(() => {
+  // Build-time fail-closed guard: when building for staging/preview or production,
+  // abort immediately if required Firebase env vars are missing, partial, mismatched,
+  // forbidden, or pointing staging at production. Local development builds stay untouched.
+  const targetEnv = resolveAppEnvironment(process.env);
+  if (targetEnv !== 'development') {
+    resolveFrontendFirebaseConfig(process.env);
+    resolveBackendFirebaseConfig(process.env);
+  }
+
   return {
     plugins: [
       react(),

@@ -1,24 +1,25 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "bun install --frozen-lockfile",
   "buildCommand": "vite build",
   "outputDirectory": "dist",
   "functions": {
-    "server.ts": {
+    "api/index.ts": {
       "includeFiles": "{firebase-applet-config.json,firestore.rules,firebase-blueprint.json}"
     }
   },
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "/server.ts"
+      "destination": "/api/index"
     },
     {
       "source": "/sites/([^/]+)/sitemap.xml",
-      "destination": "/server.ts"
+      "destination": "/api/index"
     },
     {
       "source": "/sitemap.xml",
-      "destination": "/server.ts"
+      "destination": "/api/index"
     },
     {
       "source": "/((?!api/|sitemap\\.xml|sites/[^/]+/sitemap\\.xml).*)",

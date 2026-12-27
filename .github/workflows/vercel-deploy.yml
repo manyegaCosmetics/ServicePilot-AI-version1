@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 jobs:
-  # Strict gate: invokes the full verification suite (lint, build, audit, 89 API/static tests,
+  # Strict gate: invokes the full verification suite (lint, build, audit, 94 API/static/isolation tests,
   # and 68-collection Firestore Emulator rules suite). Any failure blocks deployment.
   verify:
     uses: ./.github/workflows/firestore-rules-ci.yml
