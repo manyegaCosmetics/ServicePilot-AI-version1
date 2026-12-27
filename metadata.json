@@ -1,0 +1,8 @@
+{
+  "name": "ServicePilot AI",
+  "description": "Your Business. Better Managed. Intelligent SaaS platform for HVAC and trade contractors to manage customers, leads, jobs, appointments, estimates, invoices, and AI operations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,47 @@
+name: ServicePilot AI — Rules Emulator & Verification CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, staging]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java JDK 21 (required for Firestore Emulator)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies from lockfile
+        run: bun install --frozen-lockfile
+
+      - name: Type check & production build
+        run: |
+          npm run lint
+          npm run build
+
+      - name: Dependency audit
+        run: bun audit --json
+
+      - name: Install Firestore rules unit testing (CI only)
+        run: npm install --no-save @firebase/rules-unit-testing firebase-tools
+
+      - name: Run Firestore Emulator security rules suite
+        run: |
+          npx firebase emulators:exec --only firestore --project servicepilot-rules-test \
+            "node --test tests/firestore.rules.emulator.mjs"

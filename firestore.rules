@@ -1,0 +1,2441 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, field) {
+      return !(field in data) || (data[field] is number);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || (data[field] is bool);
+    }
+
+    function isOptionalBoundedMapList(data, field, maxLen) {
+      return !(field in data)
+        || (data[field] is list
+          && data[field].size() <= maxLen
+          && (data[field].size() == 0 || data[field][0] is map));
+    }
+
+    function isOptionalBoundedStringList(data, field, maxLen) {
+      return !(field in data)
+        || (data[field] is list
+          && data[field].size() <= maxLen
+          && (data[field].size() == 0 || data[field][0] is string));
+    }
+
+    function isOptionalMap(data, field) {
+      return !(field in data) || (data[field] is map);
+    }
+
+    // Membership Master Gate (O(1) document lookup per org)
+    function membershipPath(orgId, uid) {
+      return /databases/$(database)/documents/memberships/$(orgId + '_' + uid);
+    }
+
+    function hasActiveMembership(orgId) {
+      return isSignedIn()
+        && isValidId(orgId)
+        && exists(membershipPath(orgId, request.auth.uid))
+        && get(membershipPath(orgId, request.auth.uid)).data.status == 'Active';
+    }
+
+    function getMemberRole(orgId) {
+      return get(membershipPath(orgId, request.auth.uid)).data.role;
+    }
+
+    function isOrgAdmin(orgId) {
+      return hasActiveMembership(orgId) && getMemberRole(orgId) in ['Owner', 'Administrator'];
+    }
+
+    function isOrgManagerOrAbove(orgId) {
+      return hasActiveMembership(orgId) && getMemberRole(orgId) in ['Owner', 'Administrator', 'Manager'];
+    }
+
+    // Customer Portal Master Gate (strictly separate from contractor memberships)
+    function customerPortalPath(uid) {
+      return /databases/$(database)/documents/customerPortalAccounts/$(uid);
+    }
+
+    function hasActiveCustomerAccount() {
+      return isSignedIn()
+        && exists(customerPortalPath(request.auth.uid))
+        && get(customerPortalPath(request.auth.uid)).data.status == 'Active';
+    }
+
+    function hasActiveCustomerOrg(orgId) {
+      return hasActiveCustomerAccount()
+        && isValidId(orgId)
+        && get(customerPortalPath(request.auth.uid)).data.orgId == orgId;
+    }
+
+    function hasActiveCustomerPortal(orgId, customerId) {
+      return hasActiveCustomerOrg(orgId)
+        && isValidId(customerId)
+        && get(customerPortalPath(request.auth.uid)).data.customerId == customerId;
+    }
+
+    // Validation Blueprints
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'phone', 'activeOrgId', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() <= 120
+        && isOptionalString(data, 'phone', 40)
+        && (!('activeOrgId' in data) || data.activeOrgId == '' || isValidId(data.activeOrgId))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrganization(data) {
+      return data.keys().hasAll(['id', 'name', 'country', 'state', 'currency', 'timeZone', 'dateFormat', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'name', 'trade', 'phone', 'email', 'address', 'city', 'state', 'postalCode',
+          'country', 'currency', 'timeZone', 'dateFormat', 'taxLabel', 'defaultTaxRate',
+          'estimatePrefix', 'invoicePrefix', 'defaultTerms', 'ownerId', 'demoDataLoaded',
+          'portalConfig', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 140
+        && isOptionalString(data, 'trade', 80)
+        && isOptionalString(data, 'phone', 40)
+        && isOptionalString(data, 'email', 200)
+        && isOptionalString(data, 'address', 240)
+        && isOptionalString(data, 'city', 80)
+        && data.state is string && data.state.size() <= 80
+        && isOptionalString(data, 'postalCode', 24)
+        && data.country is string && data.country.size() <= 80
+        && data.currency in ['USD', 'CAD', 'GBP', 'EUR', 'AUD', 'KES']
+        && data.timeZone is string && data.timeZone.size() <= 80
+        && data.dateFormat in ['MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM-DD']
+        && isOptionalString(data, 'taxLabel', 40)
+        && (!('defaultTaxRate' in data) || (data.defaultTaxRate is number && data.defaultTaxRate >= 0 && data.defaultTaxRate <= 100))
+        && isOptionalString(data, 'estimatePrefix', 16)
+        && isOptionalString(data, 'invoicePrefix', 16)
+        && isOptionalString(data, 'defaultTerms', 2000)
+        && isOptionalBool(data, 'demoDataLoaded')
+        && isOptionalMap(data, 'portalConfig')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMembership(data) {
+      return data.keys().hasAll(['orgId', 'userId', 'role', 'displayName', 'email', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'orgId', 'userId', 'role', 'displayName', 'email', 'phone',
+          'title', 'skills', 'availability', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.orgId)
+        && isValidId(data.userId)
+        && data.role in ['Owner', 'Administrator', 'Manager', 'Technician']
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.email is string && data.email.size() <= 200
+        && isOptionalString(data, 'phone', 40)
+        && isOptionalString(data, 'title', 80)
+        && isOptionalBoundedStringList(data, 'skills', 25)
+        && isOptionalString(data, 'availability', 200)
+        && data.status in ['Active', 'Invited', 'Suspended']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['orgId', 'name', 'type', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'orgId', 'name', 'company', 'type', 'status', 'email', 'phone',
+          'address', 'city', 'state', 'postalCode', 'equipmentSummary', 'notes',
+          'sourceLeadId', 'isDemo', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.orgId)
+        && isValidId(data.createdBy)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && isOptionalString(data, 'company', 140)
+        && data.type in ['Residential', 'Commercial']
+        && data.status in ['Active', 'Inactive']
+        && isOptionalString(data, 'email', 200)
+        && isOptionalString(data, 'phone', 40)
+        && isOptionalString(data, 'address', 240)
+        && isOptionalString(data, 'city', 80)
+        && isOptionalString(data, 'state', 80)
+        && isOptionalString(data, 'postalCode', 24)
+        && isOptionalString(data, 'equipmentSummary', 300)
+        && isOptionalString(data, 'notes', 2000)
+        && (!('sourceLeadId' in data) || data.sourceLeadId == '' || isValidId(data.sourceLeadId))
+        && isOptionalBool(data, 'isDemo')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLead(data) {
+      return data.keys().hasAll(['orgId', 'name', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'orgId', 'name', 'company', 'email', 'phone', 'address', 'source',
+          'serviceType', 'enquirySummary', 'priority', 'followUpDate', 'status',
+          'assignedToName', 'estimatedValue', 'notes', 'activityNotes',
+          'convertedCustomerId', 'convertedJobId', 'isDemo',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.orgId)
+        && isValidId(data.createdBy)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && isOptionalString(data, 'company', 140)
+        && isOptionalString(data, 'email', 200)
+        && isOptionalString(data, 'phone', 40)
+        && isOptionalString(data, 'address', 240)
+        && isOptionalString(data, 'source', 60)
+        && isOptionalString(data, 'serviceType', 120)
+        && isOptionalString(data, 'enquirySummary', 2000)
+        && (!('priority' in data) || data.priority in ['Low', 'Medium', 'High', 'Emergency'])
+        && isOptionalString(data, 'followUpDate', 20)
+        && data.status in ['New', 'Contacted', 'Qualified', 'Estimate Sent', 'Converted', 'Lost']
+        && isOptionalString(data, 'assignedToName', 120)
+        && isOptionalNumber(data, 'estimatedValue')
+        && isOptionalString(data, 'notes', 2000)
+        && isOptionalBoundedMapList(data, 'activityNotes', 40)
+        && isOptionalString(data, 'convertedCustomerId', 128)
+        && isOptionalString(data, 'convertedJobId', 128)
+        && isOptionalBool(data, 'isDemo')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJob(data) {
+      return data.keys().hasAll(['orgId', 'jobNumber', 'title', 'customerId', 'customerName', 'priority', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'orgId', 'jobNumber', 'title', 'serviceCategory', 'customerId', 'customerName',
+          'leadId', 'estimateId', 'description', 'location', 'priority', 'status',
+          'assignedTechName', 'assignedTechIds', 'assignedTechNames',
+          'scheduledDate', 'scheduledStart', 'scheduledEnd', 'estimatedDurationMinutes',
+          'actualCompletionDate', 'internalNotes', 'completionNotes', 'customerUpdates',
+          'statusHistory', 'conflictOverride', 'isDemo', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.orgId)
+        && isValidId(data.createdBy)
+        && data.jobNumber is string && data.jobNumber.size() >= 1 && data.jobNumber.size() <= 40
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && isOptionalString(data, 'serviceCategory', 80)
+        && data.customerId is string && data.customerId.size() <= 128
+        && data.customerName is string && data.customerName.size() <= 140
+        && (!('leadId' in data) || data.leadId == '' || isValidId(data.leadId))
+        && (!('estimateId' in data) || data.estimateId == '' || isValidId(data.estimateId))
+        && isOptionalString(data, 'description', 2500)
+        && isOptionalString(data, 'location', 240)
+        && data.priority in ['Low', 'Medium', 'High', 'Emergency']
+        && data.status in ['New', 'Pending', 'Scheduled', 'Dispatched', 'In Progress', 'On Hold', 'Completed', 'Cancelled']
+        && isOptionalString(data, 'assignedTechName', 120)
+        && isOptionalBoundedStringList(data, 'assignedTechIds', 20)
+        && isOptionalBoundedStringList(data, 'assignedTechNames', 20)
+        && isOptionalString(data, 'scheduledDate', 32)
+        && isOptionalString(data, 'scheduledStart', 40)
+        && isOptionalString(data, 'scheduledEnd', 40)
+        && (!('estimatedDurationMinutes' in data) || (data.estimatedDurationMinutes is number && data.estimatedDurationMinutes >= 0 && data.estimatedDurationMinutes <= 10080))
+        && isOptionalString(data, 'actualCompletionDate', 40)
+        && isOptionalString(data, 'internalNotes', 2000)
+        && isOptionalString(data, 'completionNotes', 2000)
+        && isOptionalBoundedMapList(data, 'customerUpdates', 40)
+        && isOptionalBoundedMapList(data, 'statusHistory', 40)
+        && isOptionalMap(data, 'conflictOverride')
+        && isOptionalBool(data, 'isDemo')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll(['orgId', 'title', 'customerName', 'date', 'startTime', 'endTime', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'orgId', 'title', 'customerId', 'customerName', 'jobId', 'priority',
+          'assignedTechName', 'assignedTechIds', 'date', 'startTime', 'endTime',
+          'startAtUtc', 'endAtUtc', 'location', 'status', 'notes',
+          'conflictOverrideReason', 'isDemo', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.orgId)
+        && isValidId(data.createdBy)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && isOptionalString(data, 'customerId', 128)
+        && data.customerName is string && data.customerName.size() <= 140
+        && isOptionalString(data, 'jobId', 128)
+        && (!('priority' in data) || data.priority in ['Low', 'Medium', 'High', 'Emergency'])
+        && isOptionalString(data, 'assignedTechName', 120)
+        && isOptionalBoundedStringList(data, 'assignedTechIds', 20)
+        && data.date is string && data.date.size() <= 20
+        && data.startTime is string && data.startTime.size() <= 16
+        && data.endTime is string && data.endTime.size() <= 16
+        && isOptionalString(data, 'startAtUtc', 40)
+        && isOptionalString(data, 'endAtUtc', 40)
+        && isOptionalString(data, 'location', 240)
+        && data.status in ['Scheduled', 'Confirmed', 'En Route', 'Completed', 'Cancelled']
+        && isOptionalString(data, 'notes', 1500)
+        && isOptionalString(data, 'conflictOverrideReason', 500)
+        && isOptionalBool(data, 'isDemo')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLineItemsList(items) {
+      return items is list
+        && items.size() <= 50
+        && (items.size() == 0 || items[0] is map);
+    }
+
+    function isValidEstimate(data) {
+      return data.keys().hasAll(['orgId', 'estimateNumber', 'customerId', 'customerName', 'serviceTitle', 'lineItems', 'subtotal', 'taxRate', 'taxAmount', 'total', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'orgId', 'estimateNumber', 'customerId', 'customerName', 'customerEmail', 'customerAddress',
+          'serviceTitle', 'serviceDescription', 'lineItems', 'subtotal', 'discountTotal', 'taxableAmount',
+          'taxRate', 'taxLabel', 'taxAmount', 'total', 'issueDate', 'validUntil', 'terms', 'notes',
+          'approvalInstructions', 'status', 'currency', 'approvalTokenHash', 'approvalExpiresAtIso',
+          'sentAtIso', 'viewedAtIso', 'approvedAtIso', 'rejectedAtIso', 'respondedByName',
+          'customerComment', 'linkedJobId', 'linkedInvoiceId', 'duplicatedFromId',
+          'isDemo', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.orgId)
+        && isValidId(data.createdBy)
+        && data.estimateNumber is string && data.estimateNumber.size() <= 40
+        && data.customerId is string && data.customerId.size() <= 128
+        && data.customerName is string && data.customerName.size() <= 140
+        && isOptionalString(data, 'customerEmail', 200)
+        && isOptionalString(data, 'customerAddress', 240)
+        && data.serviceTitle is string && data.serviceTitle.size() <= 160
+        && isOptionalString(data, 'serviceDescription', 2500)
+        && isValidLineItemsList(data.lineItems)
+        && data.subtotal is number && data.subtotal >= 0
+        && isOptionalNumber(data, 'discountTotal')
+        && isOptionalNumber(data, 'taxableAmount')
+        && data.taxRate is number && data.taxRate >= 0 && data.taxRate <= 100
+        && isOptionalString(data, 'taxLabel', 40)
+        && data.taxAmount is number && data.taxAmount >= 0
+        && data.total is number && data.total >= 0
+        && isOptionalString(data, 'issueDate', 20)
+        && isOptionalString(data, 'validUntil', 20)
+        && isOptionalString(data, 'terms', 2000)
+        && isOptionalString(data, 'notes', 2000)
+        && isOptionalString(data, 'approvalInstructions', 1000)
+        && data.status in ['Draft', 'Sent', 'Viewed', 'Approved', 'Rejected', 'Declined', 'Expired', 'Converted']
+        && isOptionalString(data, 'currency', 10)
+        && isOptionalString(data, 'approvalTokenHash', 64)
+        && isOptionalString(data, 'approvalExpiresAtIso', 40)
+        && isOptionalString(data, 'sentAtIso', 40)
+        && isOptionalString(data, 'viewedAtIso', 40)
+        && isOptionalString(data, 'approvedAtIso', 40)
+        && isOptionalString(data, 'rejectedAtIso', 40)
+        && isOptionalString(data, 'respondedByName', 140)
+        && isOptionalString(data, 'customerComment', 1500)
+        && isOptionalString(data, 'linkedJobId', 128)
+        && isOptionalString(data, 'linkedInvoiceId', 128)
+        && isOptionalString(data, 'duplicatedFromId', 128)
+        && isOptionalBool(data, 'isDemo')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvoice(data) {
+      return data.keys().hasAll(['orgId', 'invoiceNumber', 'customerId', 'customerName', 'lineItems', 'subtotal', 'taxRate', 'taxAmount', 'total', 'amountPaid', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'orgId', 'invoiceNumber', 'customerId', 'customerName', 'customerEmail', 'customerAddress',
+          'jobId', 'jobReference', 'estimateId', 'lineItems', 'subtotal', 'discountTotal', 'taxableAmount',
+          'taxRate', 'taxLabel', 'taxAmount', 'total', 'amountPaid', 'balanceDue', 'issueDate', 'dueDate',
+          'terms', 'notes', 'status', 'paymentMethodNote', 'payments', 'currency', 'issuedAtIso',
+          'sentAtIso', 'voidedAtIso', 'voidedBy', 'voidReason', 'duplicateOverrideReason',
+          'isDemo', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.orgId)
+        && isValidId(data.createdBy)
+        && data.invoiceNumber is string && data.invoiceNumber.size() <= 40
+        && data.customerId is string && data.customerId.size() <= 128
+        && data.customerName is string && data.customerName.size() <= 140
+        && isOptionalString(data, 'customerEmail', 200)
+        && isOptionalString(data, 'customerAddress', 240)
+        && isOptionalString(data, 'jobId', 128)
+        && isOptionalString(data, 'jobReference', 80)
+        && isOptionalString(data, 'estimateId', 128)
+        && isValidLineItemsList(data.lineItems)
+        && data.subtotal is number && data.subtotal >= 0
+        && isOptionalNumber(data, 'discountTotal')
+        && isOptionalNumber(data, 'taxableAmount')
+        && data.taxRate is number && data.taxRate >= 0 && data.taxRate <= 100
+        && isOptionalString(data, 'taxLabel', 40)
+        && data.taxAmount is number && data.taxAmount >= 0
+        && data.total is number && data.total >= 0
+        && data.amountPaid is number && data.amountPaid >= 0 && data.amountPaid <= (data.total + 0.01)
+        && isOptionalNumber(data, 'balanceDue')
+        && isOptionalString(data, 'issueDate', 20)
+        && isOptionalString(data, 'dueDate', 20)
+        && isOptionalString(data, 'terms', 2000)
+        && isOptionalString(data, 'notes', 2000)
+        && data.status in ['Draft', 'Sent', 'Partially Paid', 'Paid', 'Overdue', 'Void']
+        && isOptionalString(data, 'paymentMethodNote', 120)
+        && isOptionalBoundedMapList(data, 'payments', 100)
+        && isOptionalString(data, 'currency', 10)
+        && isOptionalString(data, 'issuedAtIso', 40)
+        && isOptionalString(data, 'sentAtIso', 40)
+        && isOptionalString(data, 'voidedAtIso', 40)
+        && isOptionalString(data, 'voidedBy', 128)
+        && isOptionalString(data, 'voidReason', 500)
+        && isOptionalString(data, 'duplicateOverrideReason', 500)
+        && isOptionalBool(data, 'isDemo')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivity(data) {
+      return data.keys().hasAll(['orgId', 'actorId', 'actorName', 'category', 'message', 'createdAt'])
+        && data.keys().hasOnly(['orgId', 'actorId', 'actorName', 'category', 'message', 'createdAt'])
+        && isValidId(data.orgId)
+        && isValidId(data.actorId)
+        && data.actorName is string && data.actorName.size() <= 120
+        && data.category in ['customer', 'lead', 'job', 'appointment', 'estimate', 'invoice', 'team', 'settings', 'ai', 'portal', 'website', 'marketing', 'inventory', 'billing', 'analytics', 'technician', 'pilot']
+        && data.message is string && data.message.size() <= 400
+        && data.createdAt is timestamp;
+    }
+
+    function isPlatformAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/platformAdmins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/platformAdmins/$(request.auth.uid)).data.active == true;
+    }
+
+    function isValidSubscription(data) {
+      return data.keys().hasAll(['orgId', 'plan', 'billingCycle', 'status', 'billingMode', 'currency', 'updatedAt'])
+        && isValidId(data.orgId)
+        && data.plan in ['Starter', 'Growth', 'Enterprise']
+        && data.billingCycle in ['Monthly', 'Annual']
+        && data.status in ['Trial', 'Active', 'Past Due', 'Suspended', 'Cancelled', 'Expired']
+        && data.billingMode in ['Development Preview', 'Sandbox', 'Live']
+        && data.currency is string && data.currency.size() <= 10
+        && data.updatedAt is timestamp;
+    }
+
+    // 1. Users (PII strictly isolated to owner UID)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow create: if isVerified() && isValidId(userId) && request.auth.uid == userId
+        && isValidUser(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && request.auth.uid == userId
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'activeOrgId', 'email', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 2. Organizations
+    match /organizations/{orgId} {
+      allow get: if isValidId(orgId) && (hasActiveMembership(orgId) || hasActiveCustomerOrg(orgId));
+      allow create: if isVerified() && isValidId(orgId)
+        && isValidOrganization(incoming())
+        && incoming().id == orgId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(orgId)
+        && isValidOrganization(incoming())
+        && isOrgAdmin(orgId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'trade', 'phone', 'email', 'address', 'city', 'state', 'postalCode',
+          'country', 'currency', 'timeZone', 'dateFormat', 'taxLabel', 'defaultTaxRate',
+          'estimatePrefix', 'invoicePrefix', 'defaultTerms', 'demoDataLoaded', 'portalConfig',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 3. Memberships (document ID must be {orgId}_{userId})
+    match /memberships/{membershipId} {
+      allow get: if isSignedIn() && isValidId(membershipId) && (
+        existing().userId == request.auth.uid || hasActiveMembership(existing().orgId)
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || hasActiveMembership(resource.data.orgId)
+      );
+      allow create: if isVerified() && isValidId(membershipId)
+        && isValidMembership(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          // Org creator establishing their own Owner membership atomically
+          (membershipId == (incoming().orgId + '_' + request.auth.uid)
+            && incoming().userId == request.auth.uid
+            && incoming().role == 'Owner'
+            && incoming().status == 'Active'
+            && existsAfter(/databases/$(database)/documents/organizations/$(incoming().orgId))
+            && getAfter(/databases/$(database)/documents/organizations/$(incoming().orgId)).data.ownerId == request.auth.uid)
+          ||
+          // Org Admin adding or inviting another member (cannot grant Owner role)
+          (isOrgAdmin(incoming().orgId)
+            && incoming().role in ['Administrator', 'Manager', 'Technician']
+            && membershipId == (incoming().orgId + '_' + incoming().userId))
+        );
+      allow update: if isVerified() && isValidId(membershipId)
+        && isValidMembership(incoming())
+        && isOrgAdmin(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().role == 'Owner'
+            && incoming().role == 'Owner'
+            && incoming().status == 'Active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'title', 'skills', 'availability', 'displayName', 'updatedAt']))
+          ||
+          (existing().role != 'Owner'
+            && incoming().role in ['Administrator', 'Manager', 'Technician']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'title', 'phone', 'skills', 'availability', 'status', 'displayName', 'updatedAt']))
+        );
+      allow delete: if isVerified() && isValidId(membershipId)
+        && isOrgAdmin(existing().orgId)
+        && existing().role != 'Owner';
+    }
+
+    // 4. Customers (supports atomic lead-to-customer duplicate guard via sourceLeadId)
+    match /customers/{customerId} {
+      allow get: if isValidId(customerId) && hasActiveMembership(existing().orgId);
+      allow list: if isSignedIn() && hasActiveMembership(resource.data.orgId);
+      allow create: if isVerified() && isValidId(customerId)
+        && isValidCustomer(incoming())
+        && isOrgManagerOrAbove(incoming().orgId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (!('sourceLeadId' in incoming()) || incoming().sourceLeadId == ''
+          || (
+            customerId == ('cust_lead_' + incoming().sourceLeadId)
+            && exists(/databases/$(database)/documents/leads/$(incoming().sourceLeadId))
+            && get(/databases/$(database)/documents/leads/$(incoming().sourceLeadId)).data.orgId == incoming().orgId
+            && get(/databases/$(database)/documents/leads/$(incoming().sourceLeadId)).data.status != 'Converted'
+            && getAfter(/databases/$(database)/documents/leads/$(incoming().sourceLeadId)).data.status == 'Converted'
+            && getAfter(/databases/$(database)/documents/leads/$(incoming().sourceLeadId)).data.convertedCustomerId == customerId
+          ));
+      allow update: if isVerified() && isValidId(customerId)
+        && isValidCustomer(incoming())
+        && isOrgManagerOrAbove(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'company', 'type', 'status', 'email', 'phone',
+          'address', 'city', 'state', 'postalCode', 'equipmentSummary', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(customerId) && isOrgAdmin(existing().orgId);
+    }
+
+    // 5. Leads (terminal Converted lock prevents duplicate conversions)
+    match /leads/{leadId} {
+      allow get: if isValidId(leadId) && hasActiveMembership(existing().orgId);
+      allow list: if isSignedIn() && hasActiveMembership(resource.data.orgId);
+      allow create: if isVerified() && isValidId(leadId)
+        && isValidLead(incoming())
+        && isOrgManagerOrAbove(incoming().orgId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(leadId)
+        && isValidLead(incoming())
+        && isOrgManagerOrAbove(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().status != 'Converted' || isOrgAdmin(existing().orgId))
+        && (
+          // Standard management update
+          (incoming().status != 'Converted'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'company', 'email', 'phone', 'address', 'source',
+              'serviceType', 'enquirySummary', 'priority', 'followUpDate',
+              'status', 'assignedToName', 'estimatedValue', 'notes', 'activityNotes', 'updatedAt'
+            ]))
+          ||
+          // Atomic conversion update (cannot convert twice)
+          (existing().status != 'Converted'
+            && incoming().status == 'Converted'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'convertedCustomerId', 'convertedJobId', 'activityNotes', 'updatedAt'
+            ])
+            && incoming().convertedCustomerId is string
+            && existsAfter(/databases/$(database)/documents/customers/$(incoming().convertedCustomerId)))
+          ||
+          // Admin note correction on converted lead
+          (existing().status == 'Converted'
+            && isOrgAdmin(existing().orgId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'activityNotes', 'updatedAt']))
+        );
+      allow delete: if isVerified() && isValidId(leadId) && isOrgAdmin(existing().orgId);
+    }
+
+    // 6. Jobs (Technicians read/update assigned; Customers read own via portal API)
+    match /jobs/{jobId} {
+      allow get: if isValidId(jobId) && (
+        isOrgManagerOrAbove(existing().orgId)
+        || (hasActiveMembership(existing().orgId)
+          && ('assignedTechIds' in existing())
+          && request.auth.uid in existing().assignedTechIds)
+        || hasActiveCustomerPortal(existing().orgId, existing().customerId)
+      );
+      allow list: if isSignedIn() && (
+        isOrgManagerOrAbove(resource.data.orgId)
+        || (hasActiveMembership(resource.data.orgId)
+          && ('assignedTechIds' in resource.data)
+          && request.auth.uid in resource.data.assignedTechIds)
+        || hasActiveCustomerPortal(resource.data.orgId, resource.data.customerId)
+      );
+      allow create: if isVerified() && isValidId(jobId)
+        && isValidJob(incoming())
+        && isOrgManagerOrAbove(incoming().orgId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (!('estimateId' in incoming()) || incoming().estimateId == ''
+          || (
+            jobId == ('job_est_' + incoming().estimateId)
+            && exists(/databases/$(database)/documents/estimates/$(incoming().estimateId))
+            && get(/databases/$(database)/documents/estimates/$(incoming().estimateId)).data.orgId == incoming().orgId
+            && get(/databases/$(database)/documents/estimates/$(incoming().estimateId)).data.status == 'Approved'
+          ));
+      allow update: if isVerified() && isValidId(jobId)
+        && isValidJob(incoming())
+        && hasActiveMembership(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().jobNumber == existing().jobNumber
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().status != 'Cancelled' || isOrgAdmin(existing().orgId))
+        && (
+          (isOrgManagerOrAbove(existing().orgId) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'serviceCategory', 'customerId', 'customerName', 'leadId', 'estimateId',
+            'description', 'location', 'priority', 'status',
+            'assignedTechName', 'assignedTechIds', 'assignedTechNames',
+            'scheduledDate', 'scheduledStart', 'scheduledEnd', 'estimatedDurationMinutes',
+            'actualCompletionDate', 'internalNotes', 'completionNotes', 'customerUpdates',
+            'statusHistory', 'conflictOverride', 'updatedAt'
+          ]))
+          ||
+          (getMemberRole(existing().orgId) == 'Technician'
+            && ('assignedTechIds' in existing())
+            && request.auth.uid in existing().assignedTechIds
+            && existing().status != 'Completed'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'internalNotes', 'completionNotes', 'actualCompletionDate', 'customerUpdates', 'statusHistory', 'updatedAt'
+            ]))
+        );
+      allow delete: if isVerified() && isValidId(jobId) && isOrgAdmin(existing().orgId);
+    }
+
+    // 7. Appointments
+    match /appointments/{appointmentId} {
+      allow get: if isValidId(appointmentId) && (
+        hasActiveMembership(existing().orgId)
+        || (('customerId' in existing()) && hasActiveCustomerPortal(existing().orgId, existing().customerId))
+      );
+      allow list: if isSignedIn() && (
+        hasActiveMembership(resource.data.orgId)
+        || (('customerId' in resource.data) && hasActiveCustomerPortal(resource.data.orgId, resource.data.customerId))
+      );
+      allow create: if isVerified() && isValidId(appointmentId)
+        && isValidAppointment(incoming())
+        && isOrgManagerOrAbove(incoming().orgId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(appointmentId)
+        && isValidAppointment(incoming())
+        && hasActiveMembership(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOrgManagerOrAbove(existing().orgId) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'customerId', 'customerName', 'jobId', 'priority',
+            'assignedTechName', 'assignedTechIds', 'date', 'startTime', 'endTime',
+            'startAtUtc', 'endAtUtc', 'location', 'status', 'notes',
+            'conflictOverrideReason', 'updatedAt'
+          ]))
+          ||
+          (getMemberRole(existing().orgId) == 'Technician'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']))
+        );
+      allow delete: if isVerified() && isValidId(appointmentId) && isOrgAdmin(existing().orgId);
+    }
+
+    // 8. Estimates (financial fields locked once Approved/Converted; customers read non-Draft & respond once)
+    match /estimates/{estimateId} {
+      allow get: if isValidId(estimateId) && (
+        hasActiveMembership(existing().orgId)
+        || (existing().status != 'Draft' && hasActiveCustomerPortal(existing().orgId, existing().customerId))
+      );
+      allow list: if isSignedIn() && (
+        hasActiveMembership(resource.data.orgId)
+        || (resource.data.status != 'Draft' && hasActiveCustomerPortal(resource.data.orgId, resource.data.customerId))
+      );
+      allow create: if isVerified() && isValidId(estimateId)
+        && isValidEstimate(incoming())
+        && isOrgManagerOrAbove(incoming().orgId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(estimateId)
+        && isValidEstimate(incoming())
+        && incoming().orgId == existing().orgId
+        && incoming().estimateNumber == existing().estimateNumber
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Contractor Manager+ workflow
+          (isOrgManagerOrAbove(existing().orgId) && (
+            // Draft estimates: full authorized edit
+            (existing().status == 'Draft' && incoming().diff(existing()).affectedKeys().hasOnly([
+              'customerId', 'customerName', 'customerEmail', 'customerAddress',
+              'serviceTitle', 'serviceDescription', 'lineItems', 'subtotal', 'discountTotal',
+              'taxableAmount', 'taxRate', 'taxLabel', 'taxAmount', 'total', 'issueDate',
+              'validUntil', 'terms', 'notes', 'approvalInstructions', 'status', 'currency',
+              'approvalTokenHash', 'approvalExpiresAtIso', 'sentAtIso', 'updatedAt'
+            ]))
+            ||
+            // Sent / Viewed / Rejected / Expired / Declined: status, approval sync, link updates (Admin may adjust)
+            (existing().status in ['Sent', 'Viewed', 'Rejected', 'Declined', 'Expired']
+              && (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'approvalTokenHash', 'approvalExpiresAtIso', 'sentAtIso',
+                  'viewedAtIso', 'approvedAtIso', 'rejectedAtIso', 'respondedByName',
+                  'customerComment', 'linkedJobId', 'linkedInvoiceId', 'notes', 'updatedAt'
+                ])
+                || (isOrgAdmin(existing().orgId) && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'validUntil', 'terms', 'notes', 'approvalInstructions',
+                  'approvalTokenHash', 'approvalExpiresAtIso', 'sentAtIso',
+                  'viewedAtIso', 'approvedAtIso', 'rejectedAtIso', 'respondedByName',
+                  'customerComment', 'linkedJobId', 'linkedInvoiceId', 'updatedAt'
+                ]))
+              ))
+            ||
+            // Approved estimates: immutable totals; only linking to Job/Invoice or transitioning to Converted
+            (existing().status == 'Approved'
+              && incoming().status in ['Approved', 'Converted']
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'linkedJobId', 'linkedInvoiceId', 'updatedAt'
+              ]))
+            ||
+            // Converted estimates: immutable totals; only linking invoice reference
+            (existing().status == 'Converted'
+              && incoming().status == 'Converted'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['linkedInvoiceId', 'updatedAt']))
+          ))
+          ||
+          // Active Customer Portal single-response approval/rejection (zero financial field edits)
+          (hasActiveCustomerPortal(existing().orgId, existing().customerId)
+            && existing().status in ['Sent', 'Viewed']
+            && incoming().status in ['Approved', 'Rejected']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'approvedAtIso', 'rejectedAtIso', 'respondedByName', 'customerComment', 'updatedAt'
+            ]))
+        );
+      allow delete: if isVerified() && isValidId(estimateId)
+        && (
+          (isOrgManagerOrAbove(existing().orgId) && existing().status == 'Draft')
+          || (isOrgAdmin(existing().orgId) && existing().status != 'Converted')
+        );
+    }
+
+    // 9. Invoices (issued invoices have immutable line items, totals, tax, number, and orgId; Draft strictly hidden from customers)
+    match /invoices/{invoiceId} {
+      allow get: if isValidId(invoiceId) && (
+        hasActiveMembership(existing().orgId)
+        || (existing().status != 'Draft' && hasActiveCustomerPortal(existing().orgId, existing().customerId))
+      );
+      allow list: if isSignedIn() && (
+        hasActiveMembership(resource.data.orgId)
+        || (resource.data.status != 'Draft' && hasActiveCustomerPortal(resource.data.orgId, resource.data.customerId))
+      );
+      allow create: if isVerified() && isValidId(invoiceId)
+        && isValidInvoice(incoming())
+        && isOrgManagerOrAbove(incoming().orgId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(invoiceId)
+        && isValidInvoice(incoming())
+        && isOrgManagerOrAbove(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().invoiceNumber == existing().invoiceNumber
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status != 'Void'
+        && (
+          // Draft invoices: editable before issuance
+          (existing().status == 'Draft' && incoming().diff(existing()).affectedKeys().hasOnly([
+            'customerId', 'customerName', 'customerEmail', 'customerAddress',
+            'jobId', 'jobReference', 'estimateId', 'lineItems', 'subtotal', 'discountTotal',
+            'taxableAmount', 'taxRate', 'taxLabel', 'taxAmount', 'total', 'amountPaid',
+            'balanceDue', 'issueDate', 'dueDate', 'terms', 'notes', 'status',
+            'paymentMethodNote', 'payments', 'currency', 'issuedAtIso', 'sentAtIso', 'updatedAt'
+          ]))
+          ||
+          // Issued invoices: lock lineItems/totals/tax/currency/customerId; allow payments & sent metadata
+          (existing().status in ['Sent', 'Partially Paid', 'Paid', 'Overdue']
+            && incoming().status in ['Sent', 'Partially Paid', 'Paid', 'Overdue']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'amountPaid', 'balanceDue', 'payments', 'status', 'paymentMethodNote', 'sentAtIso', 'updatedAt'
+            ]))
+          ||
+          // Admin-only void workflow with mandatory reason
+          (isOrgAdmin(existing().orgId)
+            && incoming().status == 'Void'
+            && incoming().voidReason is string && incoming().voidReason.size() >= 3
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'voidedAtIso', 'voidedBy', 'voidReason', 'updatedAt'
+            ]))
+        );
+      // Only Admins can delete unissued Draft invoices; issued invoices must be Voided
+      allow delete: if isVerified() && isValidId(invoiceId)
+        && isOrgAdmin(existing().orgId)
+        && existing().status == 'Draft';
+    }
+
+    // 10. Activities (append-only audit feed)
+    match /activities/{activityId} {
+      allow get: if isValidId(activityId) && hasActiveMembership(existing().orgId);
+      allow list: if isSignedIn() && hasActiveMembership(resource.data.orgId);
+      allow create: if isVerified() && isValidId(activityId)
+        && isValidActivity(incoming())
+        && hasActiveMembership(incoming().orgId)
+        && incoming().actorId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 11. Subscriptions (extended in Phase 10; clients cannot self-grant entitlements or paid status)
+    match /subscriptions/{orgId} {
+      allow get: if isValidId(orgId) && (hasActiveMembership(orgId) || isPlatformAdmin());
+      allow list: if isPlatformAdmin();
+      allow create: if isVerified() && isValidId(orgId)
+        && isValidSubscription(incoming())
+        && incoming().orgId == orgId
+        && incoming().status == 'Trial'
+        && incoming().billingMode in ['Development Preview', 'Sandbox']
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/organizations/$(orgId))
+        && getAfter(/databases/$(database)/documents/organizations/$(orgId)).data.ownerId == request.auth.uid;
+      allow update: if isVerified() && isValidId(orgId)
+        && isValidSubscription(incoming())
+        && incoming().orgId == existing().orgId
+        && incoming().updatedAt == request.time
+        && (
+          isPlatformAdmin()
+          || (isOrgAdmin(orgId)
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'billingCycle', 'currency', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // 12. Job Counters (monotonic per-organization unique job numbering)
+    match /jobCounters/{orgId} {
+      allow get: if isValidId(orgId) && hasActiveMembership(orgId);
+      allow create: if isVerified() && isValidId(orgId)
+        && isOrgManagerOrAbove(orgId)
+        && incoming().keys().hasAll(['orgId', 'nextSeq', 'updatedAt'])
+        && incoming().keys().hasOnly(['orgId', 'nextSeq', 'updatedAt'])
+        && incoming().orgId == orgId
+        && incoming().nextSeq is number && incoming().nextSeq >= 1001
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(orgId)
+        && isOrgManagerOrAbove(orgId)
+        && incoming().keys().hasOnly(['orgId', 'nextSeq', 'updatedAt'])
+        && incoming().orgId == existing().orgId
+        && incoming().nextSeq is number && incoming().nextSeq > existing().nextSeq
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+    // 13. Estimate Counters (monotonic per-organization unique estimate numbering)
+    match /estimateCounters/{orgId} {
+      allow get: if isValidId(orgId) && hasActiveMembership(orgId);
+      allow create: if isVerified() && isValidId(orgId)
+        && isOrgManagerOrAbove(orgId)
+        && incoming().keys().hasAll(['orgId', 'nextSeq', 'updatedAt'])
+        && incoming().keys().hasOnly(['orgId', 'nextSeq', 'updatedAt'])
+        && incoming().orgId == orgId
+        && incoming().nextSeq is number && incoming().nextSeq >= 101
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(orgId)
+        && isOrgManagerOrAbove(orgId)
+        && incoming().keys().hasOnly(['orgId', 'nextSeq', 'updatedAt'])
+        && incoming().orgId == existing().orgId
+        && incoming().nextSeq is number && incoming().nextSeq > existing().nextSeq
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 14. Invoice Counters (monotonic per-organization unique invoice numbering)
+    match /invoiceCounters/{orgId} {
+      allow get: if isValidId(orgId) && hasActiveMembership(orgId);
+      allow create: if isVerified() && isValidId(orgId)
+        && isOrgManagerOrAbove(orgId)
+        && incoming().keys().hasAll(['orgId', 'nextSeq', 'updatedAt'])
+        && incoming().keys().hasOnly(['orgId', 'nextSeq', 'updatedAt'])
+        && incoming().orgId == orgId
+        && incoming().nextSeq is number && incoming().nextSeq >= 1001
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(orgId)
+        && isOrgManagerOrAbove(orgId)
+        && incoming().keys().hasOnly(['orgId', 'nextSeq', 'updatedAt'])
+        && incoming().orgId == existing().orgId
+        && incoming().nextSeq is number && incoming().nextSeq > existing().nextSeq
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 15. Estimate Approval Tokens (256-bit SHA-256 hash doc ID; NO list access)
+    match /estimateApprovalTokens/{tokenHash} {
+      allow get: if tokenHash.matches('^[a-f0-9]{64}$');
+      allow list: if false;
+      allow create: if isVerified() && tokenHash.matches('^[a-f0-9]{64}$')
+        && isOrgManagerOrAbove(incoming().orgId)
+        && incoming().keys().hasAll(['tokenHash', 'orgId', 'estimateId', 'status', 'expiresAtMs', 'expiresAtIso', 'revoked', 'snapshot', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly([
+          'tokenHash', 'orgId', 'estimateId', 'status', 'expiresAtMs', 'expiresAtIso',
+          'revoked', 'snapshot', 'viewedAtIso', 'respondedAtIso', 'respondedByName',
+          'customerComment', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && incoming().tokenHash == tokenHash
+        && isValidId(incoming().orgId)
+        && isValidId(incoming().estimateId)
+        && incoming().status == 'Sent'
+        && incoming().revoked == false
+        && incoming().expiresAtMs is number
+        && incoming().expiresAtIso is string && incoming().expiresAtIso.size() <= 40
+        && incoming().snapshot is map
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if tokenHash.matches('^[a-f0-9]{64}$')
+        && incoming().tokenHash == existing().tokenHash
+        && incoming().orgId == existing().orgId
+        && incoming().estimateId == existing().estimateId
+        && incoming().expiresAtMs == existing().expiresAtMs
+        && incoming().expiresAtIso == existing().expiresAtIso
+        && incoming().snapshot == existing().snapshot
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Unauthenticated customer viewing or responding once while valid & unexpired
+          (existing().revoked == false
+            && existing().status in ['Sent', 'Viewed']
+            && request.time.toMillis() < existing().expiresAtMs
+            && incoming().revoked == false
+            && incoming().status in ['Viewed', 'Approved', 'Rejected']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'viewedAtIso', 'respondedAtIso', 'respondedByName', 'customerComment', 'updatedAt'
+            ])
+            && isOptionalString(incoming(), 'viewedAtIso', 40)
+            && isOptionalString(incoming(), 'respondedAtIso', 40)
+            && isOptionalString(incoming(), 'respondedByName', 140)
+            && isOptionalString(incoming(), 'customerComment', 1500))
+          ||
+          // Manager+ revoking an active link
+          (isVerified() && isOrgManagerOrAbove(existing().orgId)
+            && incoming().revoked == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['revoked', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // 16. AI Assistant Conversations (user-private & org-scoped)
+    match /aiConversations/{convId} {
+      allow get: if isValidId(convId)
+        && hasActiveMembership(resource.data.orgId)
+        && resource.data.userId == request.auth.uid;
+      allow list: if hasActiveMembership(resource.data.orgId)
+        && resource.data.userId == request.auth.uid;
+      allow create: if isVerified() && isValidId(convId)
+        && hasActiveMembership(incoming().orgId)
+        && incoming().userId == request.auth.uid
+        && incoming().keys().hasAll(['orgId', 'userId', 'title', 'preview', 'messageCount', 'messages', 'createdAtIso', 'updatedAtIso', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['orgId', 'userId', 'title', 'preview', 'messageCount', 'messages', 'createdAtIso', 'updatedAtIso', 'createdAt', 'updatedAt'])
+        && incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 140
+        && incoming().preview is string && incoming().preview.size() <= 240
+        && incoming().messageCount is number && incoming().messageCount >= 0 && incoming().messageCount <= 60
+        && incoming().messages is list && incoming().messages.size() <= 60
+        && incoming().createdAtIso is string && incoming().createdAtIso.size() <= 40
+        && incoming().updatedAtIso is string && incoming().updatedAtIso.size() <= 40
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(convId)
+        && hasActiveMembership(existing().orgId)
+        && existing().userId == request.auth.uid
+        && incoming().orgId == existing().orgId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdAtIso == existing().createdAtIso
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'preview', 'messageCount', 'messages', 'updatedAtIso', 'updatedAt'])
+        && incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 140
+        && incoming().preview is string && incoming().preview.size() <= 240
+        && incoming().messageCount is number && incoming().messageCount >= 0 && incoming().messageCount <= 60
+        && incoming().messages is list && incoming().messages.size() <= 60
+        && incoming().updatedAtIso is string && incoming().updatedAtIso.size() <= 40;
+      allow delete: if isVerified() && isValidId(convId)
+        && hasActiveMembership(existing().orgId)
+        && existing().userId == request.auth.uid;
+    }
+
+    // 17. AI Usage Logs (append-only audit trail per org; Admin reads all, user reads own)
+    match /aiUsageLogs/{logId} {
+      allow get: if isValidId(logId)
+        && hasActiveMembership(resource.data.orgId)
+        && (isOrgAdmin(resource.data.orgId) || resource.data.userId == request.auth.uid);
+      allow list: if hasActiveMembership(resource.data.orgId)
+        && (isOrgAdmin(resource.data.orgId) || resource.data.userId == request.auth.uid);
+      allow create: if isVerified() && isValidId(logId)
+        && hasActiveMembership(incoming().orgId)
+        && incoming().userId == request.auth.uid
+        && incoming().keys().hasAll(['orgId', 'userId', 'userName', 'model', 'endpoint', 'outcome', 'createdAtIso', 'createdAt'])
+        && incoming().keys().hasOnly([
+          'orgId', 'userId', 'userName', 'model', 'endpoint', 'outcome',
+          'inputTokens', 'outputTokens', 'totalTokens', 'reason', 'createdAtIso', 'createdAt'
+        ])
+        && incoming().userName is string && incoming().userName.size() <= 120
+        && incoming().model is string && incoming().model.size() <= 80
+        && incoming().endpoint is string && incoming().endpoint.size() <= 80
+        && incoming().outcome in ['success', 'error', 'rate_limited', 'blocked']
+        && (!('inputTokens' in incoming()) || (incoming().inputTokens is number && incoming().inputTokens >= 0))
+        && (!('outputTokens' in incoming()) || (incoming().outputTokens is number && incoming().outputTokens >= 0))
+        && (!('totalTokens' in incoming()) || (incoming().totalTokens is number && incoming().totalTokens >= 0))
+        && isOptionalString(incoming(), 'reason', 300)
+        && incoming().createdAtIso is string && incoming().createdAtIso.size() <= 40
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 18. AI Organization Settings (configurable preview limits; Admin writes, org members read)
+    match /aiSettings/{orgId} {
+      allow get: if isValidId(orgId) && hasActiveMembership(orgId);
+      allow create: if isVerified() && isValidId(orgId)
+        && isOrgAdmin(orgId)
+        && incoming().keys().hasAll(['orgId', 'enabled', 'dailyOrgLimit', 'dailyUserLimit', 'monthlyOrgLimit', 'updatedBy', 'updatedAt'])
+        && incoming().keys().hasOnly(['orgId', 'enabled', 'dailyOrgLimit', 'dailyUserLimit', 'monthlyOrgLimit', 'updatedBy', 'updatedAt'])
+        && incoming().orgId == orgId
+        && incoming().enabled is bool
+        && incoming().dailyOrgLimit is number && incoming().dailyOrgLimit >= 1 && incoming().dailyOrgLimit <= 5000
+        && incoming().dailyUserLimit is number && incoming().dailyUserLimit >= 1 && incoming().dailyUserLimit <= 1000
+        && incoming().monthlyOrgLimit is number && incoming().monthlyOrgLimit >= 1 && incoming().monthlyOrgLimit <= 50000
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(orgId)
+        && isOrgAdmin(orgId)
+        && incoming().keys().hasOnly(['orgId', 'enabled', 'dailyOrgLimit', 'dailyUserLimit', 'monthlyOrgLimit', 'updatedBy', 'updatedAt'])
+        && incoming().orgId == existing().orgId
+        && incoming().enabled is bool
+        && incoming().dailyOrgLimit is number && incoming().dailyOrgLimit >= 1 && incoming().dailyOrgLimit <= 5000
+        && incoming().dailyUserLimit is number && incoming().dailyUserLimit >= 1 && incoming().dailyUserLimit <= 1000
+        && incoming().monthlyOrgLimit is number && incoming().monthlyOrgLimit >= 1 && incoming().monthlyOrgLimit <= 50000
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 19. Customer Portal Invitations (256-bit SHA-256 hash doc ID; NO public list)
+    match /customerInvitations/{tokenHash} {
+      allow get: if tokenHash.matches('^[a-f0-9]{64}$');
+      allow list: if isSignedIn() && isOrgManagerOrAbove(resource.data.orgId);
+      allow create: if isVerified() && tokenHash.matches('^[a-f0-9]{64}$')
+        && isOrgAdmin(incoming().orgId)
+        && incoming().keys().hasAll([
+          'tokenHash', 'orgId', 'orgName', 'customerId', 'customerName', 'email',
+          'status', 'expiresAtMs', 'expiresAtIso', 'revoked', 'deliveryStatus',
+          'createdBy', 'createdByName', 'createdAtIso', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'tokenHash', 'orgId', 'orgName', 'customerId', 'customerName', 'email',
+          'status', 'expiresAtMs', 'expiresAtIso', 'revoked', 'deliveryStatus',
+          'deliveryNote', 'acceptedByUid', 'acceptedAtIso', 'revokedAtIso',
+          'createdBy', 'createdByName', 'createdAtIso', 'createdAt', 'updatedAt'
+        ])
+        && incoming().tokenHash == tokenHash
+        && isValidId(incoming().orgId)
+        && isValidId(incoming().customerId)
+        && incoming().orgName is string && incoming().orgName.size() <= 140
+        && incoming().customerName is string && incoming().customerName.size() <= 140
+        && incoming().email is string && incoming().email.size() >= 3 && incoming().email.size() <= 200
+        && incoming().status == 'Pending'
+        && incoming().revoked == false
+        && incoming().expiresAtMs is number
+        && incoming().expiresAtIso is string && incoming().expiresAtIso.size() <= 40
+        && incoming().deliveryStatus in ['Sent', 'Email Pending (No Provider)', 'Failed']
+        && isOptionalString(incoming(), 'deliveryNote', 300)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdByName is string && incoming().createdByName.size() <= 120
+        && incoming().createdAtIso is string && incoming().createdAtIso.size() <= 40
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if tokenHash.matches('^[a-f0-9]{64}$')
+        && incoming().tokenHash == existing().tokenHash
+        && incoming().orgId == existing().orgId
+        && incoming().customerId == existing().customerId
+        && incoming().email == existing().email
+        && incoming().expiresAtMs == existing().expiresAtMs
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Org Admin revoking a pending invite
+          (isVerified() && isOrgAdmin(existing().orgId)
+            && incoming().revoked == true
+            && incoming().status == 'Revoked'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['revoked', 'status', 'revokedAtIso', 'updatedAt']))
+          ||
+          // Verified invited customer redeeming their own unexpired invite atomically
+          (isVerified()
+            && existing().revoked == false
+            && existing().status == 'Pending'
+            && request.time.toMillis() < existing().expiresAtMs
+            && request.auth.token.email.lower() == existing().email.lower()
+            && incoming().revoked == false
+            && incoming().status == 'Accepted'
+            && incoming().acceptedByUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedByUid', 'acceptedAtIso', 'updatedAt'])
+            && isOptionalString(incoming(), 'acceptedAtIso', 40))
+        );
+      allow delete: if false;
+    }
+
+    // 20. Customer Portal Accounts (strictly isolated from contractor memberships)
+    match /customerPortalAccounts/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (
+        request.auth.uid == userId || isOrgManagerOrAbove(existing().orgId)
+      );
+      allow list: if isSignedIn() && isOrgManagerOrAbove(resource.data.orgId);
+      allow create: if isVerified() && isValidId(userId) && request.auth.uid == userId
+        && incoming().keys().hasAll([
+          'userId', 'orgId', 'customerId', 'email', 'displayName', 'status',
+          'inviteTokenHash', 'notificationPrefs', 'createdAtIso', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'userId', 'orgId', 'customerId', 'email', 'displayName', 'phone', 'address',
+          'status', 'inviteTokenHash', 'notificationPrefs', 'lastLoginAtIso',
+          'createdAtIso', 'createdAt', 'updatedAt'
+        ])
+        && incoming().userId == request.auth.uid
+        && isValidId(incoming().orgId)
+        && isValidId(incoming().customerId)
+        && incoming().email is string && incoming().email.lower() == request.auth.token.email.lower()
+        && incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 140
+        && isOptionalString(incoming(), 'phone', 40)
+        && isOptionalString(incoming(), 'address', 240)
+        && incoming().status == 'Active'
+        && incoming().inviteTokenHash.matches('^[a-f0-9]{64}$')
+        && exists(/databases/$(database)/documents/customerInvitations/$(incoming().inviteTokenHash))
+        && get(/databases/$(database)/documents/customerInvitations/$(incoming().inviteTokenHash)).data.orgId == incoming().orgId
+        && get(/databases/$(database)/documents/customerInvitations/$(incoming().inviteTokenHash)).data.customerId == incoming().customerId
+        && get(/databases/$(database)/documents/customerInvitations/$(incoming().inviteTokenHash)).data.status == 'Pending'
+        && get(/databases/$(database)/documents/customerInvitations/$(incoming().inviteTokenHash)).data.revoked == false
+        && request.time.toMillis() < get(/databases/$(database)/documents/customerInvitations/$(incoming().inviteTokenHash)).data.expiresAtMs
+        && getAfter(/databases/$(database)/documents/customerInvitations/$(incoming().inviteTokenHash)).data.status == 'Accepted'
+        && getAfter(/databases/$(database)/documents/customerInvitations/$(incoming().inviteTokenHash)).data.acceptedByUid == request.auth.uid
+        && incoming().notificationPrefs is map
+        && incoming().createdAtIso is string && incoming().createdAtIso.size() <= 40
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId)
+        && incoming().userId == existing().userId
+        && incoming().orgId == existing().orgId
+        && incoming().customerId == existing().customerId
+        && incoming().email == existing().email
+        && incoming().inviteTokenHash == existing().inviteTokenHash
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Active customer editing permitted profile fields only
+          (request.auth.uid == userId
+            && existing().status == 'Active'
+            && incoming().status == 'Active'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'phone', 'address', 'notificationPrefs', 'lastLoginAtIso', 'updatedAt'
+            ])
+            && incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 140
+            && isOptionalString(incoming(), 'phone', 40)
+            && isOptionalString(incoming(), 'address', 240)
+            && incoming().notificationPrefs is map)
+          ||
+          // Org Admin suspending / reactivating customer portal access
+          (isOrgAdmin(existing().orgId)
+            && incoming().status in ['Active', 'Suspended']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'suspendedReason', 'updatedAt'])
+            && isOptionalString(incoming(), 'suspendedReason', 300))
+        );
+      allow delete: if false;
+    }
+
+    // 21. Customer Service Requests (Pending Review workflow; never overwrites confirmed appointments)
+    match /customerRequests/{requestId} {
+      allow get: if isValidId(requestId) && (
+        isOrgManagerOrAbove(existing().orgId)
+        || hasActiveCustomerPortal(existing().orgId, existing().customerId)
+      );
+      allow list: if isSignedIn() && (
+        isOrgManagerOrAbove(resource.data.orgId)
+        || hasActiveCustomerPortal(resource.data.orgId, resource.data.customerId)
+      );
+      allow create: if isVerified() && isValidId(requestId)
+        && hasActiveCustomerPortal(incoming().orgId, incoming().customerId)
+        && incoming().userId == request.auth.uid
+        && incoming().keys().hasAll([
+          'orgId', 'customerId', 'customerName', 'userId', 'requestType', 'status',
+          'serviceType', 'reason', 'createdAtIso', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'orgId', 'customerId', 'customerName', 'userId', 'requestType', 'status',
+          'appointmentId', 'preferredDate', 'preferredTimeWindow', 'serviceType',
+          'reason', 'createdAtIso', 'createdAt', 'updatedAt'
+        ])
+        && incoming().requestType in ['new_appointment', 'reschedule', 'cancel']
+        && incoming().status == 'Pending Review'
+        && incoming().customerName is string && incoming().customerName.size() <= 140
+        && incoming().serviceType is string && incoming().serviceType.size() <= 120
+        && incoming().reason is string && incoming().reason.size() >= 3 && incoming().reason.size() <= 1500
+        && isOptionalString(incoming(), 'appointmentId', 128)
+        && isOptionalString(incoming(), 'preferredDate', 32)
+        && isOptionalString(incoming(), 'preferredTimeWindow', 60)
+        && incoming().createdAtIso is string && incoming().createdAtIso.size() <= 40
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(requestId)
+        && isOrgManagerOrAbove(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().customerId == existing().customerId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().status in ['Pending Review', 'Approved', 'Rejected']
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'contractorResponse', 'reviewedByName', 'reviewedAtIso', 'updatedAt'
+        ])
+        && isOptionalString(incoming(), 'contractorResponse', 1500)
+        && isOptionalString(incoming(), 'reviewedByName', 120)
+        && isOptionalString(incoming(), 'reviewedAtIso', 40);
+      allow delete: if false;
+    }
+
+    // 22. Customer Communication Centre Messages (timestamped thread; internal staff never expose internal notes)
+    match /customerMessages/{messageId} {
+      allow get: if isValidId(messageId) && (
+        isOrgManagerOrAbove(existing().orgId)
+        || hasActiveCustomerPortal(existing().orgId, existing().customerId)
+      );
+      allow list: if isSignedIn() && (
+        isOrgManagerOrAbove(resource.data.orgId)
+        || hasActiveCustomerPortal(resource.data.orgId, resource.data.customerId)
+      );
+      allow create: if isVerified() && isValidId(messageId)
+        && incoming().keys().hasAll([
+          'orgId', 'customerId', 'customerName', 'threadId', 'senderRole',
+          'senderUid', 'senderName', 'category', 'subject', 'body',
+          'deliveryStatus', 'createdAtIso', 'createdAt'
+        ])
+        && incoming().keys().hasOnly([
+          'orgId', 'customerId', 'customerName', 'threadId', 'senderRole',
+          'senderUid', 'senderName', 'category', 'subject', 'body',
+          'relatedJobId', 'relatedEstimateId', 'rating', 'deliveryStatus',
+          'createdAtIso', 'createdAt'
+        ])
+        && isValidId(incoming().orgId)
+        && isValidId(incoming().customerId)
+        && incoming().senderUid == request.auth.uid
+        && incoming().category in ['enquiry', 'job_question', 'estimate_clarification', 'feedback']
+        && incoming().subject is string && incoming().subject.size() >= 1 && incoming().subject.size() <= 160
+        && incoming().body is string && incoming().body.size() >= 1 && incoming().body.size() <= 2500
+        && isOptionalString(incoming(), 'relatedJobId', 128)
+        && isOptionalString(incoming(), 'relatedEstimateId', 128)
+        && (!('rating' in incoming()) || (incoming().rating is number && incoming().rating >= 1 && incoming().rating <= 5))
+        && incoming().deliveryStatus in ['Delivered in Portal', 'Sent via Email', 'Email Pending (No Provider)']
+        && incoming().createdAtIso is string && incoming().createdAtIso.size() <= 40
+        && incoming().createdAt == request.time
+        && (
+          (incoming().senderRole == 'customer' && hasActiveCustomerPortal(incoming().orgId, incoming().customerId))
+          || (incoming().senderRole == 'contractor' && isOrgManagerOrAbove(incoming().orgId))
+        );
+      allow update, delete: if false;
+    }
+
+    // 23. Customer Notifications (strictly isolated to recipient customer)
+    match /customerNotifications/{notifId} {
+      allow get: if isValidId(notifId) && (
+        isOrgManagerOrAbove(existing().orgId)
+        || hasActiveCustomerPortal(existing().orgId, existing().customerId)
+      );
+      allow list: if isSignedIn() && (
+        isOrgManagerOrAbove(resource.data.orgId)
+        || hasActiveCustomerPortal(resource.data.orgId, resource.data.customerId)
+      );
+      allow create: if isVerified() && isValidId(notifId)
+        && incoming().keys().hasAll([
+          'orgId', 'customerId', 'type', 'title', 'body', 'read',
+          'emailDeliveryStatus', 'createdAtIso', 'createdAt'
+        ])
+        && incoming().keys().hasOnly([
+          'orgId', 'customerId', 'type', 'title', 'body', 'linkSection',
+          'read', 'emailDeliveryStatus', 'createdAtIso', 'createdAt'
+        ])
+        && isValidId(incoming().orgId)
+        && isValidId(incoming().customerId)
+        && incoming().type in [
+          'appointment_confirmed', 'appointment_changed', 'estimate_available',
+          'estimate_response', 'job_status', 'job_completed', 'invoice_issued', 'message_reply'
+        ]
+        && incoming().title is string && incoming().title.size() <= 160
+        && incoming().body is string && incoming().body.size() <= 1000
+        && isOptionalString(incoming(), 'linkSection', 40)
+        && incoming().read == false
+        && incoming().emailDeliveryStatus in ['Sent', 'Email Pending (No Provider)', 'Skipped (Preference)', 'Not Applicable']
+        && incoming().createdAtIso is string && incoming().createdAtIso.size() <= 40
+        && incoming().createdAt == request.time
+        && (isOrgManagerOrAbove(incoming().orgId) || hasActiveCustomerPortal(incoming().orgId, incoming().customerId));
+      allow update: if isVerified() && isValidId(notifId)
+        && hasActiveCustomerPortal(existing().orgId, existing().customerId)
+        && incoming().orgId == existing().orgId
+        && incoming().customerId == existing().customerId
+        && incoming().read == true
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if false;
+    }
+
+    // 24. Customer Portal Activity Log (append-only immutable audit log)
+    match /customerPortalActivity/{actId} {
+      allow get: if isValidId(actId) && isOrgManagerOrAbove(existing().orgId);
+      allow list: if isSignedIn() && isOrgManagerOrAbove(resource.data.orgId);
+      allow create: if isVerified() && isValidId(actId)
+        && incoming().keys().hasAll([
+          'orgId', 'customerId', 'customerName', 'actorUid', 'actorRole',
+          'action', 'summary', 'createdAtIso', 'createdAt'
+        ])
+        && incoming().keys().hasOnly([
+          'orgId', 'customerId', 'customerName', 'actorUid', 'actorRole',
+          'action', 'summary', 'createdAtIso', 'createdAt'
+        ])
+        && isValidId(incoming().orgId)
+        && isValidId(incoming().customerId)
+        && incoming().actorUid == request.auth.uid
+        && incoming().actorRole in ['customer', 'contractor']
+        && incoming().customerName is string && incoming().customerName.size() <= 140
+        && incoming().action is string && incoming().action.size() <= 80
+        && incoming().summary is string && incoming().summary.size() <= 400
+        && incoming().createdAtIso is string && incoming().createdAtIso.size() <= 40
+        && incoming().createdAt == request.time
+        && (
+          (incoming().actorRole == 'customer' && hasActiveCustomerPortal(incoming().orgId, incoming().customerId))
+          || (incoming().actorRole == 'customer'
+            && incoming().action == 'portal_registered'
+            && existsAfter(/databases/$(database)/documents/customerPortalAccounts/$(request.auth.uid)))
+          || (incoming().actorRole == 'contractor' && isOrgManagerOrAbove(incoming().orgId))
+        );
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // PHASE 7: MULTI-TENANT CONTRACTOR WEBSITE BUILDER & LEAD GENERATION ENGINE
+    // =========================================================================
+
+    function isValidSiteSlug(slug) {
+      return slug is string
+        && slug.size() >= 3
+        && slug.size() <= 63
+        && slug.matches('^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$')
+        && !(slug in [
+          'api', 'app', 'admin', 'about', 'contact', 'dashboard', 'features',
+          'health', 'home', 'login', 'portal', 'pricing', 'register', 'settings',
+          'site', 'sites', 'sitemap', 'solutions', 'static', 'support', 'www'
+        ]);
+    }
+
+    function canPublishContractorSite(orgId, siteId) {
+      return isOrgAdmin(orgId)
+        || (getMemberRole(orgId) == 'Manager'
+          && exists(/databases/$(database)/documents/contractorWebsites/$(siteId))
+          && get(/databases/$(database)/documents/contractorWebsites/$(siteId)).data.permissions.allowManagersPublish == true)
+        || (getMemberRole(orgId) == 'Technician'
+          && exists(/databases/$(database)/documents/contractorWebsites/$(siteId))
+          && get(/databases/$(database)/documents/contractorWebsites/$(siteId)).data.permissions.allowTechniciansPublish == true);
+    }
+
+    function canEditContractorSite(orgId, siteData) {
+      return isOrgManagerOrAbove(orgId)
+        || (getMemberRole(orgId) == 'Technician'
+          && siteData.permissions.allowTechniciansEdit == true);
+    }
+
+    // 25. Contractor Websites (private org workspace configuration & drafts)
+    match /contractorWebsites/{siteId} {
+      allow get: if isValidId(siteId) && isSignedIn() && hasActiveMembership(existing().orgId);
+      allow list: if isSignedIn() && hasActiveMembership(resource.data.orgId);
+      allow create: if isVerified() && isValidId(siteId)
+        && isOrgManagerOrAbove(incoming().orgId)
+        && incoming().keys().hasAll([
+          'orgId', 'slug', 'templateId', 'status', 'draftContent',
+          'publishedVersion', 'customDomain', 'permissions',
+          'analyticsEnabled', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'id', 'orgId', 'slug', 'templateId', 'status', 'draftContent',
+          'publishedVersion', 'publishedAtIso', 'unpublishedAtIso',
+          'customDomain', 'permissions', 'privacyNoticeText',
+          'analyticsEnabled', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(incoming().orgId)
+        && isValidSiteSlug(incoming().slug)
+        && incoming().templateId in ['hvac', 'plumbing', 'electrical', 'roofing', 'cleaning', 'home_services']
+        && incoming().status == 'Draft'
+        && incoming().draftContent is map
+        && incoming().publishedVersion == 0
+        && incoming().customDomain is map
+        && incoming().permissions is map
+        && incoming().analyticsEnabled is bool
+        && isOptionalString(incoming(), 'privacyNoticeText', 600)
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(siteId)
+        && incoming().orgId == existing().orgId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().templateId in ['hvac', 'plumbing', 'electrical', 'roofing', 'cleaning', 'home_services']
+        && incoming().status in ['Draft', 'Published', 'Unpublished']
+        && incoming().draftContent is map
+        && incoming().publishedVersion is number
+        && incoming().publishedVersion >= existing().publishedVersion
+        && isOptionalString(incoming(), 'publishedAtIso', 40)
+        && isOptionalString(incoming(), 'unpublishedAtIso', 40)
+        && isOptionalString(incoming(), 'privacyNoticeText', 600)
+        && (
+          // Owners & Admins can manage content, slug, domain, permissions, and publish state
+          (isOrgAdmin(existing().orgId)
+            && isValidSiteSlug(incoming().slug)
+            && incoming().customDomain is map
+            && incoming().permissions is map)
+          ||
+          // Managers can edit draft content and only change publish state if explicitly authorized
+          (getMemberRole(existing().orgId) == 'Manager'
+            && incoming().slug == existing().slug
+            && incoming().customDomain == existing().customDomain
+            && incoming().permissions == existing().permissions
+            && (
+              (incoming().status == existing().status
+                && incoming().publishedVersion == existing().publishedVersion
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'templateId', 'draftContent', 'analyticsEnabled', 'privacyNoticeText', 'updatedBy', 'updatedAt'
+                ]))
+              ||
+              (existing().permissions.allowManagersPublish == true
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'templateId', 'draftContent', 'status', 'publishedVersion',
+                  'publishedAtIso', 'unpublishedAtIso', 'analyticsEnabled',
+                  'privacyNoticeText', 'updatedBy', 'updatedAt'
+                ]))
+            ))
+          ||
+          // Technicians cannot edit or publish unless explicitly authorized by org Admin
+          (getMemberRole(existing().orgId) == 'Technician'
+            && canEditContractorSite(existing().orgId, existing())
+            && incoming().slug == existing().slug
+            && incoming().customDomain == existing().customDomain
+            && incoming().permissions == existing().permissions
+            && (
+              (incoming().status == existing().status
+                && incoming().publishedVersion == existing().publishedVersion
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'draftContent', 'updatedBy', 'updatedAt'
+                ]))
+              ||
+              (existing().permissions.allowTechniciansPublish == true
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'draftContent', 'status', 'publishedVersion',
+                  'publishedAtIso', 'unpublishedAtIso', 'updatedBy', 'updatedAt'
+                ]))
+            ))
+        );
+      allow delete: if isVerified() && isValidId(siteId) && isOrgAdmin(existing().orgId);
+    }
+
+    // 26. Published Websites (publicly readable ONLY when Published; list disabled)
+    match /publishedWebsites/{slug} {
+      allow get: if isValidSiteSlug(slug) && (
+        existing().status == 'Published'
+        || (isSignedIn() && hasActiveMembership(existing().orgId))
+      );
+      allow list: if false;
+      allow create: if isVerified() && isValidSiteSlug(slug)
+        && incoming().keys().hasAll([
+          'orgId', 'siteId', 'slug', 'templateId', 'status',
+          'content', 'publishedVersion', 'analyticsEnabled', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'orgId', 'siteId', 'slug', 'templateId', 'status',
+          'content', 'publishedVersion', 'publishedAtIso',
+          'privacyNoticeText', 'analyticsEnabled', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(incoming().orgId)
+        && isValidId(incoming().siteId)
+        && incoming().slug == slug
+        && incoming().templateId in ['hvac', 'plumbing', 'electrical', 'roofing', 'cleaning', 'home_services']
+        && incoming().status in ['Published', 'Unpublished']
+        && incoming().content is map
+        && incoming().publishedVersion is number && incoming().publishedVersion >= 1
+        && incoming().analyticsEnabled is bool
+        && isOptionalString(incoming(), 'publishedAtIso', 40)
+        && isOptionalString(incoming(), 'privacyNoticeText', 600)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && canPublishContractorSite(incoming().orgId, incoming().siteId);
+      allow update: if isVerified() && isValidSiteSlug(slug)
+        && incoming().orgId == existing().orgId
+        && incoming().siteId == existing().siteId
+        && incoming().slug == existing().slug
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().templateId in ['hvac', 'plumbing', 'electrical', 'roofing', 'cleaning', 'home_services']
+        && incoming().status in ['Published', 'Unpublished']
+        && incoming().content is map
+        && incoming().publishedVersion is number && incoming().publishedVersion >= existing().publishedVersion
+        && canPublishContractorSite(existing().orgId, existing().siteId);
+      allow delete: if isVerified() && isValidSiteSlug(slug) && isOrgAdmin(existing().orgId);
+    }
+
+    // 27. Website Lead Submissions (write-only public inbox; atomic dedupHash key)
+    match /websiteLeadSubmissions/{dedupHash} {
+      allow get: if dedupHash.matches('^[a-f0-9]{64}$') && isSignedIn() && isOrgManagerOrAbove(existing().orgId);
+      allow list: if isSignedIn() && isOrgManagerOrAbove(resource.data.orgId);
+      allow create: if dedupHash.matches('^[a-f0-9]{64}$')
+        && incoming().keys().hasAll([
+          'orgId', 'siteId', 'slug', 'referenceCode', 'name',
+          'serviceRequested', 'serviceAddress', 'problemDescription',
+          'source', 'syncStatus', 'submittedAtIso', 'createdAt'
+        ])
+        && incoming().keys().hasOnly([
+          'orgId', 'siteId', 'slug', 'referenceCode', 'name', 'email', 'phone',
+          'serviceRequested', 'serviceAddress', 'preferredContactTime',
+          'problemDescription', 'source', 'syncStatus', 'submittedAtIso', 'createdAt'
+        ])
+        && isValidSiteSlug(incoming().slug)
+        && exists(/databases/$(database)/documents/publishedWebsites/$(incoming().slug))
+        && get(/databases/$(database)/documents/publishedWebsites/$(incoming().slug)).data.status == 'Published'
+        && incoming().orgId == get(/databases/$(database)/documents/publishedWebsites/$(incoming().slug)).data.orgId
+        && incoming().siteId == get(/databases/$(database)/documents/publishedWebsites/$(incoming().slug)).data.siteId
+        && incoming().referenceCode is string && incoming().referenceCode.size() <= 32
+        && incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 140
+        && isOptionalString(incoming(), 'email', 200)
+        && isOptionalString(incoming(), 'phone', 40)
+        && incoming().serviceRequested is string && incoming().serviceRequested.size() >= 2 && incoming().serviceRequested.size() <= 120
+        && incoming().serviceAddress is string && incoming().serviceAddress.size() >= 5 && incoming().serviceAddress.size() <= 240
+        && isOptionalString(incoming(), 'preferredContactTime', 80)
+        && incoming().problemDescription is string && incoming().problemDescription.size() >= 5 && incoming().problemDescription.size() <= 2000
+        && incoming().source == 'Website'
+        && incoming().syncStatus == 'Pending Sync'
+        && incoming().submittedAtIso is string && incoming().submittedAtIso.size() <= 40
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && dedupHash.matches('^[a-f0-9]{64}$')
+        && isOrgManagerOrAbove(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().siteId == existing().siteId
+        && incoming().slug == existing().slug
+        && incoming().createdAt == existing().createdAt
+        && incoming().syncStatus in ['Synced', 'Duplicate Skipped']
+        && isOptionalString(incoming(), 'syncedToLeadId', 128)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['syncStatus', 'syncedToLeadId']);
+      allow delete: if isVerified() && dedupHash.matches('^[a-f0-9]{64}$') && isOrgAdmin(existing().orgId);
+    }
+
+    // 28. Website AI Content Drafts (explicit approval workflow)
+    match /websiteAiDrafts/{draftId} {
+      allow get: if isValidId(draftId) && isSignedIn() && hasActiveMembership(existing().orgId);
+      allow list: if isSignedIn() && hasActiveMembership(resource.data.orgId);
+      allow create: if isVerified() && isValidId(draftId)
+        && isOrgManagerOrAbove(incoming().orgId)
+        && incoming().keys().hasAll([
+          'orgId', 'siteId', 'contentType', 'promptSummary', 'generatedText',
+          'reviewNotice', 'status', 'model', 'createdBy', 'createdByName',
+          'createdAtIso', 'createdAt'
+        ])
+        && incoming().keys().hasOnly([
+          'orgId', 'siteId', 'contentType', 'targetField', 'promptSummary',
+          'generatedTitle', 'generatedText', 'generatedItems', 'reviewNotice',
+          'status', 'model', 'createdBy', 'createdByName', 'createdAtIso', 'createdAt'
+        ])
+        && isValidId(incoming().orgId)
+        && isValidId(incoming().siteId)
+        && incoming().contentType in ['homepage_heading', 'service_description', 'about_us', 'faqs', 'seo_description', 'service_area_page']
+        && isOptionalString(incoming(), 'targetField', 120)
+        && incoming().promptSummary is string && incoming().promptSummary.size() <= 400
+        && isOptionalString(incoming(), 'generatedTitle', 200)
+        && incoming().generatedText is string && incoming().generatedText.size() <= 4000
+        && isOptionalBoundedMapList(incoming(), 'generatedItems', 12)
+        && incoming().reviewNotice is string && incoming().reviewNotice.size() <= 300
+        && incoming().status == 'Pending Review'
+        && incoming().model is string && incoming().model.size() <= 80
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdByName is string && incoming().createdByName.size() <= 120
+        && incoming().createdAtIso is string && incoming().createdAtIso.size() <= 40
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(draftId)
+        && isOrgManagerOrAbove(existing().orgId)
+        && existing().status == 'Pending Review'
+        && incoming().orgId == existing().orgId
+        && incoming().siteId == existing().siteId
+        && incoming().status in ['Approved', 'Rejected']
+        && incoming().reviewedBy == request.auth.uid
+        && incoming().reviewedByName is string && incoming().reviewedByName.size() <= 120
+        && incoming().reviewedAtIso is string && incoming().reviewedAtIso.size() <= 40
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewedByName', 'reviewedAtIso']);
+      allow delete: if isVerified() && isValidId(draftId) && isOrgAdmin(existing().orgId);
+    }
+
+    // 29. Website Analytics Events (privacy-preserving append-only events)
+    match /websiteAnalyticsEvents/{eventId} {
+      allow get: if isValidId(eventId) && isSignedIn() && hasActiveMembership(existing().orgId);
+      allow list: if isSignedIn() && hasActiveMembership(resource.data.orgId);
+      allow create: if isValidId(eventId)
+        && incoming().keys().hasAll([
+          'orgId', 'siteId', 'slug', 'eventType', 'dayBucket', 'createdAtIso', 'createdAt'
+        ])
+        && incoming().keys().hasOnly([
+          'orgId', 'siteId', 'slug', 'eventType', 'serviceId', 'serviceName',
+          'visitorHash', 'referrerHost', 'dayBucket', 'createdAtIso', 'createdAt'
+        ])
+        && isValidSiteSlug(incoming().slug)
+        && exists(/databases/$(database)/documents/publishedWebsites/$(incoming().slug))
+        && get(/databases/$(database)/documents/publishedWebsites/$(incoming().slug)).data.status == 'Published'
+        && get(/databases/$(database)/documents/publishedWebsites/$(incoming().slug)).data.analyticsEnabled == true
+        && incoming().orgId == get(/databases/$(database)/documents/publishedWebsites/$(incoming().slug)).data.orgId
+        && incoming().siteId == get(/databases/$(database)/documents/publishedWebsites/$(incoming().slug)).data.siteId
+        && incoming().eventType in ['page_view', 'service_view', 'cta_click', 'lead_submitted']
+        && isOptionalString(incoming(), 'serviceId', 64)
+        && isOptionalString(incoming(), 'serviceName', 120)
+        && isOptionalString(incoming(), 'visitorHash', 64)
+        && isOptionalString(incoming(), 'referrerHost', 120)
+        && incoming().dayBucket is string && incoming().dayBucket.size() <= 16
+        && incoming().createdAtIso is string && incoming().createdAtIso.size() <= 40
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 30. Website Audit Logs (immutable append-only audit trail)
+    match /websiteAuditLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && isOrgManagerOrAbove(existing().orgId);
+      allow list: if isSignedIn() && isOrgManagerOrAbove(resource.data.orgId);
+      allow create: if isVerified() && isValidId(logId)
+        && hasActiveMembership(incoming().orgId)
+        && incoming().keys().hasAll([
+          'orgId', 'siteId', 'actorId', 'actorName', 'actorRole', 'action', 'summary', 'createdAtIso', 'createdAt'
+        ])
+        && incoming().keys().hasOnly([
+          'orgId', 'siteId', 'actorId', 'actorName', 'actorRole', 'action', 'summary', 'createdAtIso', 'createdAt'
+        ])
+        && isValidId(incoming().orgId)
+        && isValidId(incoming().siteId)
+        && incoming().actorId == request.auth.uid
+        && incoming().actorName is string && incoming().actorName.size() <= 120
+        && incoming().actorRole in ['Owner', 'Administrator', 'Manager', 'Technician']
+        && incoming().action in [
+          'website_created', 'website_updated', 'website_published', 'website_unpublished',
+          'domain_updated', 'permissions_updated', 'ai_draft_created', 'ai_draft_approved',
+          'ai_draft_rejected', 'lead_synced'
+        ]
+        && incoming().summary is string && incoming().summary.size() <= 400
+        && incoming().createdAtIso is string && incoming().createdAtIso.size() <= 40
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // PHASE 8: MARKETING AUTOMATION & CUSTOMER RETENTION ENGINE
+    // =========================================================================
+
+    // 31. Marketing Campaigns (Manager+ manage; strictly org-isolated)
+    match /marketingCampaigns/{campaignId} {
+      allow get: if isValidId(campaignId) && isSignedIn() && hasActiveMembership(existing().orgId);
+      allow list: if isSignedIn() && hasActiveMembership(resource.data.orgId);
+      allow create: if isVerified() && isValidId(campaignId)
+        && isOrgManagerOrAbove(incoming().orgId)
+        && incoming().keys().hasAll([
+          'orgId', 'name', 'campaignType', 'channel', 'audienceRule',
+          'messageBody', 'status', 'approvalStatus', 'deliveryStatus',
+          'createdBy', 'updatedBy', 'createdAtIso', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(incoming().orgId)
+        && incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 140
+        && incoming().campaignType in [
+          'announcement', 'seasonal_reminder', 'promotional_offer', 'maintenance_reminder',
+          'new_service', 'appreciation', 'lead_followup', 're_engagement'
+        ]
+        && incoming().channel in ['email', 'sms', 'whatsapp']
+        && incoming().messageBody is string && incoming().messageBody.size() <= 4000
+        && incoming().status in ['Draft', 'Scheduled', 'Active', 'Paused', 'Completed', 'Archived']
+        && incoming().approvalStatus in ['Draft', 'Pending Review']
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(campaignId)
+        && isOrgManagerOrAbove(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().status in ['Draft', 'Scheduled', 'Active', 'Paused', 'Completed', 'Archived']
+        && incoming().approvalStatus in ['Draft', 'Pending Review', 'Approved', 'Rejected'];
+      allow delete: if isVerified() && isValidId(campaignId) && isOrgAdmin(existing().orgId);
+    }
+
+    // 32. Marketing Segments (reusable CRM audience filters)
+    match /marketingSegments/{segmentId} {
+      allow get: if isValidId(segmentId) && isSignedIn() && hasActiveMembership(existing().orgId);
+      allow list: if isSignedIn() && hasActiveMembership(resource.data.orgId);
+      allow create: if isVerified() && isValidId(segmentId)
+        && isOrgManagerOrAbove(incoming().orgId)
+        && isValidId(incoming().orgId)
+        && incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 120
+        && incoming().rule in [
+          'all_customers', 'new_leads', 'existing_customers', 'past_customers',
+          'completed_jobs', 'upcoming_appointments', 'outstanding_invoices',
+          'service_interest', 'service_area'
+        ]
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(segmentId)
+        && isOrgManagerOrAbove(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isVerified() && isValidId(segmentId) && isOrgManagerOrAbove(existing().orgId);
+    }
+
+    // 33. Marketing Workflows (bounded reminders/drafts; max 25 items per run)
+    match /marketingWorkflows/{workflowId} {
+      allow get: if isValidId(workflowId) && isSignedIn() && hasActiveMembership(existing().orgId);
+      allow list: if isSignedIn() && hasActiveMembership(resource.data.orgId);
+      allow create: if isVerified() && isValidId(workflowId)
+        && isOrgManagerOrAbove(incoming().orgId)
+        && isValidId(incoming().orgId)
+        && incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 140
+        && incoming().trigger in ['new_lead', 'unanswered_estimate', 'completed_job', 'maintenance_due']
+        && incoming().action in ['create_reminder', 'create_task', 'generate_draft']
+        && incoming().channel in ['email', 'sms', 'whatsapp']
+        && incoming().requiresApproval is bool
+        && incoming().active is bool
+        && incoming().maxItemsPerRun is number && incoming().maxItemsPerRun >= 1 && incoming().maxItemsPerRun <= 25
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(workflowId)
+        && isOrgManagerOrAbove(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().maxItemsPerRun is number && incoming().maxItemsPerRun >= 1 && incoming().maxItemsPerRun <= 25
+        && incoming().updatedAt == request.time;
+      allow delete: if isVerified() && isValidId(workflowId) && isOrgAdmin(existing().orgId);
+    }
+
+    // 34. Marketing Messages (deduplicated drafts, reminders, and send attempts)
+    match /marketingMessages/{messageId} {
+      allow get: if isValidId(messageId) && isSignedIn() && isOrgManagerOrAbove(existing().orgId);
+      allow list: if isSignedIn() && isOrgManagerOrAbove(resource.data.orgId);
+      allow create: if isVerified() && isValidId(messageId)
+        && isOrgManagerOrAbove(incoming().orgId)
+        && isValidId(incoming().orgId)
+        && incoming().dedupKey is string && incoming().dedupKey.size() == 64
+        && incoming().contactType in ['customer', 'lead']
+        && incoming().channel in ['email', 'sms', 'whatsapp']
+        && incoming().messageKind in ['reminder', 'task', 'draft', 'campaign_send']
+        && incoming().approvalStatus in ['Draft', 'Pending Review', 'Approved', 'Rejected']
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(messageId)
+        && isOrgManagerOrAbove(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().dedupKey == existing().dedupKey
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isVerified() && isValidId(messageId) && isOrgAdmin(existing().orgId);
+    }
+
+    // 35. Marketing Preferences (consent, opt-out, suppression list — strictly org-isolated)
+    match /marketingPreferences/{prefId} {
+      allow get: if isValidId(prefId) && isSignedIn() && isOrgManagerOrAbove(existing().orgId);
+      allow list: if isSignedIn() && isOrgManagerOrAbove(resource.data.orgId);
+      allow create: if isVerified() && isValidId(prefId)
+        && isOrgManagerOrAbove(incoming().orgId)
+        && isValidId(incoming().orgId)
+        && incoming().contactType in ['customer', 'lead']
+        && incoming().emailConsent in ['opted_in', 'opted_out', 'unknown']
+        && incoming().smsConsent in ['opted_in', 'opted_out', 'unknown']
+        && incoming().whatsappConsent in ['opted_in', 'opted_out', 'unknown']
+        && incoming().suppressed is bool
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(prefId)
+        && isOrgManagerOrAbove(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().contactType == existing().contactType
+        && incoming().contactId == existing().contactId
+        && incoming().emailConsent in ['opted_in', 'opted_out', 'unknown']
+        && incoming().smsConsent in ['opted_in', 'opted_out', 'unknown']
+        && incoming().whatsappConsent in ['opted_in', 'opted_out', 'unknown']
+        && incoming().suppressed is bool
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 36. Marketing Audit Logs (immutable append-only compliance & action log)
+    match /marketingAuditLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && isOrgManagerOrAbove(existing().orgId);
+      allow list: if isSignedIn() && isOrgManagerOrAbove(resource.data.orgId);
+      allow create: if isVerified() && isValidId(logId)
+        && isOrgManagerOrAbove(incoming().orgId)
+        && incoming().actorId == request.auth.uid
+        && incoming().entityType in ['campaign', 'segment', 'workflow', 'message', 'preference']
+        && incoming().summary is string && incoming().summary.size() <= 400
+        && incoming().createdAtIso is string && incoming().createdAtIso.size() <= 40
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 37. Marketing Unsubscribe Tokens (256-bit SHA-256 hash doc ID; NO list access)
+    match /marketingUnsubscribeTokens/{tokenHash} {
+      allow get: if tokenHash.matches('^[a-f0-9]{64}$');
+      allow list: if false;
+      allow create: if isVerified() && tokenHash.matches('^[a-f0-9]{64}$')
+        && isOrgManagerOrAbove(incoming().orgId)
+        && isValidId(incoming().orgId)
+        && incoming().tokenHash == tokenHash
+        && incoming().status == 'Active'
+        && incoming().channel in ['email', 'sms', 'whatsapp']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if tokenHash.matches('^[a-f0-9]{64}$')
+        && existing().status == 'Active'
+        && incoming().tokenHash == existing().tokenHash
+        && incoming().orgId == existing().orgId
+        && incoming().contactType == existing().contactType
+        && incoming().contactId == existing().contactId
+        && incoming().channel == existing().channel
+        && incoming().status == 'Unsubscribed'
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'unsubscribedAtIso', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // PHASE 9: INVENTORY, SUPPLIER & PURCHASING MANAGEMENT
+    // =========================================================================
+
+    // 38. Inventory Categories (Manager+ manage; Technicians read)
+    match /inventoryCategories/{categoryId} {
+      allow get: if isValidId(categoryId) && isSignedIn() && hasActiveMembership(existing().orgId);
+      allow list: if isSignedIn() && hasActiveMembership(resource.data.orgId);
+      allow create: if isVerified() && isValidId(categoryId)
+        && isOrgManagerOrAbove(incoming().orgId)
+        && isValidId(incoming().orgId)
+        && incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 80
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(categoryId)
+        && isOrgManagerOrAbove(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isVerified() && isValidId(categoryId) && isOrgAdmin(existing().orgId);
+    }
+
+    // 39. Inventory Items (Manager+ only for direct reads to protect unit costs & supplier links)
+    match /inventoryItems/{itemId} {
+      allow get: if isValidId(itemId) && isSignedIn() && isOrgManagerOrAbove(existing().orgId);
+      allow list: if isSignedIn() && isOrgManagerOrAbove(resource.data.orgId);
+      allow create: if isVerified() && isValidId(itemId)
+        && isOrgManagerOrAbove(incoming().orgId)
+        && isValidId(incoming().orgId)
+        && incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 140
+        && incoming().sku is string && incoming().sku.size() >= 1 && incoming().sku.size() <= 80
+        && incoming().currentQty is number && incoming().currentQty >= 0
+        && incoming().reservedQty is number && incoming().reservedQty >= 0
+        && incoming().availableQty is number
+        && incoming().minThreshold is number && incoming().minThreshold >= 0
+        && incoming().unitCost is number && incoming().unitCost >= 0
+        && incoming().status in ['Active', 'Low Stock', 'Out of Stock', 'Discontinued']
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(itemId)
+        && isOrgManagerOrAbove(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().reservedQty is number && incoming().reservedQty >= 0
+        && incoming().unitCost is number && incoming().unitCost >= 0
+        && incoming().minThreshold is number && incoming().minThreshold >= 0
+        && (incoming().availableQty >= 0 || incoming().allowNegativeOverride == true)
+        && incoming().status in ['Active', 'Low Stock', 'Out of Stock', 'Discontinued']
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isVerified() && isValidId(itemId) && isOrgAdmin(existing().orgId);
+    }
+
+    // 40. Stock Movements (immutable append-only ledger with SHA-256 idempotencyKey)
+    match /stockMovements/{movementId} {
+      allow get: if isValidId(movementId) && isSignedIn() && isOrgManagerOrAbove(existing().orgId);
+      allow list: if isSignedIn() && isOrgManagerOrAbove(resource.data.orgId);
+      allow create: if isVerified() && isValidId(movementId)
+        && hasActiveMembership(incoming().orgId)
+        && isValidId(incoming().orgId)
+        && isValidId(incoming().itemId)
+        && incoming().movementType in ['receive', 'issue', 'reserve', 'release', 'adjust', 'damaged', 'return', 'consume']
+        && incoming().quantity is number && incoming().quantity > 0
+        && incoming().idempotencyKey is string && incoming().idempotencyKey.size() == 64
+        && incoming().reason is string && incoming().reason.size() >= 1 && incoming().reason.size() <= 400
+        && incoming().actorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          isOrgManagerOrAbove(incoming().orgId)
+          || (getMemberRole(incoming().orgId) == 'Technician'
+            && incoming().movementType in ['consume', 'return'])
+        );
+      allow update, delete: if false;
+    }
+
+    // 41. Suppliers (strictly Manager+ only; zero Technician access to supplier financials)
+    match /suppliers/{supplierId} {
+      allow get: if isValidId(supplierId) && isSignedIn() && isOrgManagerOrAbove(existing().orgId);
+      allow list: if isSignedIn() && isOrgManagerOrAbove(resource.data.orgId);
+      allow create: if isVerified() && isValidId(supplierId)
+        && isOrgManagerOrAbove(incoming().orgId)
+        && isValidId(incoming().orgId)
+        && incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 140
+        && incoming().status in ['Active', 'Inactive']
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(supplierId)
+        && isOrgManagerOrAbove(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().status in ['Active', 'Inactive']
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isVerified() && isValidId(supplierId) && isOrgAdmin(existing().orgId);
+    }
+
+    // 42. Purchase Orders (Manager+ create/review; Owner/Admin approve/cancel)
+    match /purchaseOrders/{poId} {
+      allow get: if isValidId(poId) && isSignedIn() && isOrgManagerOrAbove(existing().orgId);
+      allow list: if isSignedIn() && isOrgManagerOrAbove(resource.data.orgId);
+      allow create: if isVerified() && isValidId(poId)
+        && isOrgManagerOrAbove(incoming().orgId)
+        && isValidId(incoming().orgId)
+        && incoming().poNumber is string && incoming().poNumber.size() >= 3 && incoming().poNumber.size() <= 40
+        && isValidId(incoming().supplierId)
+        && incoming().status in ['Draft', 'Pending Approval']
+        && incoming().total is number && incoming().total >= 0
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(poId)
+        && isOrgManagerOrAbove(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().poNumber == existing().poNumber
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().total is number && incoming().total >= 0
+        && incoming().status in ['Draft', 'Pending Approval', 'Approved', 'Sent', 'Partially Received', 'Received', 'Cancelled']
+        && (
+          !(incoming().status == 'Approved' && existing().status != 'Approved')
+          || isOrgAdmin(existing().orgId)
+        )
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isVerified() && isValidId(poId) && isOrgAdmin(existing().orgId) && existing().status == 'Draft';
+    }
+
+    // 43. Job Materials (Technicians read assigned & update consume/return only via server API)
+    match /jobMaterials/{jobMaterialId} {
+      allow get: if isValidId(jobMaterialId) && isSignedIn() && (
+        isOrgManagerOrAbove(existing().orgId)
+        || (hasActiveMembership(existing().orgId)
+          && ('assignedTechIds' in existing())
+          && request.auth.uid in existing().assignedTechIds)
+      );
+      allow list: if isSignedIn() && (
+        isOrgManagerOrAbove(resource.data.orgId)
+        || (hasActiveMembership(resource.data.orgId)
+          && ('assignedTechIds' in resource.data)
+          && request.auth.uid in resource.data.assignedTechIds)
+      );
+      allow create: if isVerified() && isValidId(jobMaterialId)
+        && isOrgManagerOrAbove(incoming().orgId)
+        && isValidId(incoming().orgId)
+        && isValidId(incoming().jobId)
+        && isValidId(incoming().itemId)
+        && incoming().plannedQty is number && incoming().plannedQty >= 0
+        && incoming().reservedQty is number && incoming().reservedQty >= 0
+        && incoming().issuedQty is number && incoming().issuedQty >= 0
+        && incoming().consumedQty is number && incoming().consumedQty >= 0
+        && incoming().returnedQty is number && incoming().returnedQty >= 0
+        && incoming().status in ['Planned', 'Reserved', 'Issued', 'Consumed', 'Returned']
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(jobMaterialId)
+        && hasActiveMembership(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().jobId == existing().jobId
+        && incoming().itemId == existing().itemId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          isOrgManagerOrAbove(existing().orgId)
+          || (getMemberRole(existing().orgId) == 'Technician'
+            && ('assignedTechIds' in existing())
+            && request.auth.uid in existing().assignedTechIds
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'consumedQty', 'returnedQty', 'status', 'notes', 'updatedBy', 'updatedAtIso', 'updatedAt'
+            ]))
+        );
+      allow delete: if isVerified() && isValidId(jobMaterialId) && isOrgAdmin(existing().orgId);
+    }
+
+    // 44. Inventory Audit Logs (immutable append-only)
+    match /inventoryAuditLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && isOrgManagerOrAbove(existing().orgId);
+      allow list: if isSignedIn() && isOrgManagerOrAbove(resource.data.orgId);
+      allow create: if isVerified() && isValidId(logId)
+        && hasActiveMembership(incoming().orgId)
+        && incoming().actorId == request.auth.uid
+        && incoming().entityType in ['category', 'item', 'movement', 'supplier', 'purchase_order', 'job_material', 'alert']
+        && incoming().summary is string && incoming().summary.size() <= 400
+        && incoming().createdAtIso is string && incoming().createdAtIso.size() <= 40
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 45. Subscription Plans (readable by signed-in users; writable only by Platform Admins)
+    match /subscriptionPlans/{planId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isVerified() && isValidId(planId)
+        && isPlatformAdmin()
+        && incoming().id == planId
+        && incoming().monthlyPrice is number && incoming().monthlyPrice >= 0
+        && incoming().annualPrice is number && incoming().annualPrice >= 0
+        && incoming().trialDurationDays is number && incoming().trialDurationDays >= 0
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 46. Usage Counters (monthly org-scoped atomic metering; org admins & platform admins read)
+    match /usageCounters/{counterId} {
+      allow get: if isValidId(counterId) && isSignedIn() && (isOrgAdmin(existing().orgId) || isPlatformAdmin());
+      allow list: if isSignedIn() && (isOrgAdmin(resource.data.orgId) || isPlatformAdmin());
+      allow create, update: if false; // Mutated only through verified server metering logic
+      allow delete: if false;
+    }
+
+    // 47. Usage Events (immutable idempotent metering log; server-written only)
+    match /usageEvents/{eventId} {
+      allow get: if isValidId(eventId) && isSignedIn() && (isOrgAdmin(existing().orgId) || isPlatformAdmin());
+      allow list: if isSignedIn() && (isOrgAdmin(resource.data.orgId) || isPlatformAdmin());
+      allow create, update, delete: if false;
+    }
+
+    // 48. SaaS Subscription Invoices (strictly separate from contractor customer invoices)
+    match /subscriptionInvoices/{invoiceId} {
+      allow get: if isValidId(invoiceId) && isSignedIn() && (isOrgAdmin(existing().orgId) || isPlatformAdmin());
+      allow list: if isSignedIn() && (isOrgAdmin(resource.data.orgId) || isPlatformAdmin());
+      allow create, update, delete: if false; // Server/webhook only
+    }
+
+    // 49. Billing Webhook Events (immutable deduplicated provider events; platform admin read only)
+    match /billingWebhookEvents/{eventHash} {
+      allow get, list: if isPlatformAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // 50. Subscription Audit Logs (immutable append-only)
+    match /subscriptionAuditLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && (isOrgAdmin(existing().orgId) || isPlatformAdmin());
+      allow list: if isSignedIn() && (isOrgAdmin(resource.data.orgId) || isPlatformAdmin());
+      allow create: if isVerified() && isValidId(logId)
+        && (isOrgAdmin(incoming().orgId) || isPlatformAdmin())
+        && incoming().actorId == request.auth.uid
+        && incoming().summary is string && incoming().summary.size() <= 400
+        && incoming().createdAtIso is string && incoming().createdAtIso.size() <= 40
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 51. Platform Admins (server/console managed allowlist; zero client writes)
+    match /platformAdmins/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isPlatformAdmin());
+      allow list: if isPlatformAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // 52. Billing Checkout Sessions (sandbox checkout intents; org admins & platform admins read)
+    match /billingCheckoutSessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isSignedIn() && (isOrgAdmin(existing().orgId) || isPlatformAdmin());
+      allow list: if isSignedIn() && (isOrgAdmin(resource.data.orgId) || isPlatformAdmin());
+      allow create, update, delete: if false;
+    }
+
+    // 53. Analytics Report Configs (saved filter/period presets; Manager+ only)
+    match /analyticsReportConfigs/{configId} {
+      allow get: if isValidId(configId) && isSignedIn() && isOrgManagerOrAbove(existing().orgId);
+      allow list: if isSignedIn() && isOrgManagerOrAbove(resource.data.orgId);
+      allow create: if isVerified() && isValidId(configId)
+        && isOrgManagerOrAbove(incoming().orgId)
+        && isValidId(incoming().orgId)
+        && incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 120
+        && incoming().period in ['daily', 'weekly', 'monthly', 'quarterly', 'annual', 'custom']
+        && incoming().section in ['overview', 'financial', 'sales', 'jobs', 'inventory', 'marketing', 'forecasts']
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAtIso is string && incoming().createdAtIso.size() <= 40
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(configId)
+        && isOrgManagerOrAbove(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isVerified() && isValidId(configId) && isOrgManagerOrAbove(existing().orgId);
+    }
+
+    // 54. Analytics Report Reminders (scheduled review reminders; Manager+ only)
+    match /analyticsReportReminders/{reminderId} {
+      allow get: if isValidId(reminderId) && isSignedIn() && isOrgManagerOrAbove(existing().orgId);
+      allow list: if isSignedIn() && isOrgManagerOrAbove(resource.data.orgId);
+      allow create: if isVerified() && isValidId(reminderId)
+        && isOrgManagerOrAbove(incoming().orgId)
+        && isValidId(incoming().orgId)
+        && incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 140
+        && incoming().frequency in ['daily', 'weekly', 'monthly', 'quarterly', 'annual']
+        && incoming().status in ['Active', 'Paused']
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAtIso is string && incoming().createdAtIso.size() <= 40
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(reminderId)
+        && isOrgManagerOrAbove(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isVerified() && isValidId(reminderId) && isOrgManagerOrAbove(existing().orgId);
+    }
+
+    // 55. Analytics Audit Logs (immutable append-only trail for sensitive exports and AI BI queries)
+    match /analyticsAuditLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && isOrgManagerOrAbove(existing().orgId);
+      allow list: if isSignedIn() && isOrgManagerOrAbove(resource.data.orgId);
+      allow create: if isVerified() && isValidId(logId)
+        && hasActiveMembership(incoming().orgId)
+        && isValidId(incoming().orgId)
+        && incoming().actorId == request.auth.uid
+        && incoming().actorRole in ['Owner', 'Administrator', 'Manager', 'Technician']
+        && incoming().action in ['export_csv', 'export_pdf', 'config_saved', 'config_deleted', 'reminder_created', 'ai_query']
+        && incoming().summary is string && incoming().summary.size() <= 400
+        && incoming().createdAtIso is string && incoming().createdAtIso.size() <= 40
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // PHASE 12: MOBILE TECHNICIAN EXPERIENCE & FIELD SERVICE OPERATIONS
+    // =========================================================================
+
+    function isAssignedToJob(jobId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/jobs/$(jobId))
+        && request.auth.uid in get(/databases/$(database)/documents/jobs/$(jobId)).data.assignedTechIds;
+    }
+
+    // 56. Job Checklists (org-isolated; Manager+ or assigned Technician)
+    match /jobChecklists/{checklistId} {
+      allow get: if isValidId(checklistId) && isSignedIn() && (
+        isOrgManagerOrAbove(existing().orgId)
+        || (hasActiveMembership(existing().orgId) && isAssignedToJob(existing().jobId))
+      );
+      allow list: if isSignedIn() && isOrgManagerOrAbove(resource.data.orgId);
+      allow create: if isVerified() && isValidId(checklistId)
+        && isValidId(incoming().orgId)
+        && isValidId(incoming().jobId)
+        && (isOrgManagerOrAbove(incoming().orgId) || (hasActiveMembership(incoming().orgId) && isAssignedToJob(incoming().jobId)))
+        && incoming().version is number && incoming().version >= 1
+        && incoming().items is list && incoming().items.size() <= 50
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(checklistId)
+        && incoming().orgId == existing().orgId
+        && incoming().jobId == existing().jobId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid
+        && incoming().version is number && incoming().version == existing().version + 1
+        && incoming().items is list && incoming().items.size() <= 50
+        && (isOrgManagerOrAbove(existing().orgId) || (hasActiveMembership(existing().orgId) && isAssignedToJob(existing().jobId)));
+      allow delete: if isVerified() && isValidId(checklistId) && isOrgManagerOrAbove(existing().orgId);
+    }
+
+    // 57. Job Progress Updates (immutable append-only audit log of field progress & completion summaries)
+    match /jobProgressUpdates/{updateId} {
+      allow get: if isValidId(updateId) && isSignedIn() && (
+        isOrgManagerOrAbove(existing().orgId)
+        || (hasActiveMembership(existing().orgId) && isAssignedToJob(existing().jobId))
+      );
+      allow list: if isSignedIn() && isOrgManagerOrAbove(resource.data.orgId);
+      allow create: if isVerified() && isValidId(updateId)
+        && isValidId(incoming().orgId)
+        && isValidId(incoming().jobId)
+        && (isOrgManagerOrAbove(incoming().orgId) || (hasActiveMembership(incoming().orgId) && isAssignedToJob(incoming().jobId)))
+        && incoming().authorId == request.auth.uid
+        && incoming().kind in ['progress', 'completion_summary', 'note', 'status_change']
+        && incoming().body is string && incoming().body.size() >= 1 && incoming().body.size() <= 2000
+        && incoming().createdAtIso is string && incoming().createdAtIso.size() <= 40
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 58. Job Attachments Metadata (non-public; org Manager+ or assigned Technician; server-managed writes)
+    match /jobAttachments/{attachmentId} {
+      allow get: if isValidId(attachmentId) && isSignedIn() && (
+        isOrgManagerOrAbove(existing().orgId)
+        || (hasActiveMembership(existing().orgId) && isAssignedToJob(existing().jobId))
+      );
+      allow list: if isSignedIn() && isOrgManagerOrAbove(resource.data.orgId);
+      allow create, update, delete: if false; // Server-validated upload/delete endpoints only
+    }
+
+    // 59. Job Attachment Contents (strictly server-only private payload storage)
+    match /jobAttachmentContents/{attachmentId} {
+      allow get, list, create, update, delete: if false;
+    }
+
+    // 60. Material Requests (Technicians request; Managers approve/fulfill; zero direct stock changes)
+    match /materialRequests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (
+        isOrgManagerOrAbove(existing().orgId)
+        || (hasActiveMembership(existing().orgId) && existing().requestedBy == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isOrgManagerOrAbove(resource.data.orgId)
+        || (hasActiveMembership(resource.data.orgId) && resource.data.requestedBy == request.auth.uid)
+      );
+      allow create: if isVerified() && isValidId(requestId)
+        && hasActiveMembership(incoming().orgId)
+        && isValidId(incoming().jobId)
+        && (isOrgManagerOrAbove(incoming().orgId) || isAssignedToJob(incoming().jobId))
+        && incoming().requestedBy == request.auth.uid
+        && incoming().status == 'Pending'
+        && incoming().requestedQty is number && incoming().requestedQty > 0 && incoming().requestedQty <= 100000
+        && incoming().urgency in ['Normal', 'Urgent']
+        && incoming().itemName is string && incoming().itemName.size() >= 1 && incoming().itemName.size() <= 160
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(requestId)
+        && isOrgManagerOrAbove(existing().orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().jobId == existing().jobId
+        && incoming().requestedBy == existing().requestedBy
+        && incoming().status in ['Pending', 'Approved', 'Fulfilled', 'Rejected']
+        && incoming().updatedAt == request.time;
+      allow delete: if isVerified() && isValidId(requestId) && isOrgAdmin(existing().orgId);
+    }
+
+    // 61. Job Acknowledgements (hashed expiring customer sign-off capability tokens; zero public list)
+    match /jobAcknowledgements/{tokenHash} {
+      allow get, list, create, update, delete: if false; // Server-authoritative capability endpoints only
+    }
+
+    // 62. Technician Notifications (recipient-scoped, privacy-safe previews)
+    match /technicianNotifications/{notifId} {
+      allow get: if isValidId(notifId) && isSignedIn()
+        && hasActiveMembership(existing().orgId)
+        && existing().recipientUid == request.auth.uid;
+      allow list: if isSignedIn()
+        && hasActiveMembership(resource.data.orgId)
+        && resource.data.recipientUid == request.auth.uid;
+      allow create, delete: if false; // Server-generated notifications only
+      allow update: if isVerified() && isValidId(notifId)
+        && hasActiveMembership(existing().orgId)
+        && existing().recipientUid == request.auth.uid
+        && incoming().orgId == existing().orgId
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().read == true
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+    }
+
+    // 63. Technician Notification Preferences (owner UID scoped per organization)
+    match /technicianNotificationPrefs/{prefId} {
+      allow get: if isValidId(prefId) && isSignedIn()
+        && hasActiveMembership(existing().orgId)
+        && existing().userId == request.auth.uid;
+      allow list: if false;
+      allow create, update: if isVerified() && isValidId(prefId)
+        && hasActiveMembership(incoming().orgId)
+        && incoming().userId == request.auth.uid
+        && prefId == incoming().orgId + '_' + request.auth.uid
+        && incoming().jobAssigned is bool
+        && incoming().scheduleChanged is bool
+        && incoming().jobCancelled is bool
+        && incoming().customerMessage is bool
+        && incoming().materialRequest is bool
+        && incoming().jobUpdate is bool
+        && incoming().hideSensitivePreview is bool
+        && incoming().updatedAtIso is string && incoming().updatedAtIso.size() <= 40;
+      allow delete: if false;
+    }
+
+    // 64. Pilot Enrollments (Owner/Admin of org or PlatformAdmin; strict org isolation)
+    match /pilotEnrollments/{orgId} {
+      allow get: if isValidId(orgId) && isSignedIn() && (isOrgAdmin(orgId) || isPlatformAdmin());
+      allow list: if isSignedIn() && isPlatformAdmin();
+      allow create, update: if isVerified() && isValidId(orgId)
+        && (isOrgAdmin(orgId) || isPlatformAdmin())
+        && incoming().orgId == orgId
+        && incoming().orgName is string && incoming().orgName.size() <= 160
+        && incoming().onboardingStatus in ['Not Started', 'In Progress', 'Completed', 'On Hold']
+        && incoming().evaluationStatus in ['Pending', 'Active Pilot', 'Under Review', 'Graduated', 'Exited']
+        && incoming().onboardingCompletionPct is number
+        && incoming().onboardingCompletionPct >= 0 && incoming().onboardingCompletionPct <= 100
+        && incoming().updatedAt == request.time;
+      allow delete: if isVerified() && isValidId(orgId) && isPlatformAdmin();
+    }
+
+    // 65. Onboarding Progress (resumable 11-step setup; Manager+ read, Owner/Admin write)
+    match /onboardingProgress/{orgId} {
+      allow get: if isValidId(orgId) && isSignedIn() && isOrgManagerOrAbove(orgId);
+      allow list: if false;
+      allow create, update: if isVerified() && isValidId(orgId)
+        && isOrgManagerOrAbove(orgId)
+        && incoming().orgId == orgId
+        && incoming().steps is list && incoming().steps.size() <= 20
+        && incoming().completionPct is number
+        && incoming().completionPct >= 0 && incoming().completionPct <= 100
+        && incoming().customerImportConsentGranted is bool
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 66. Pilot Feedback & Support Requests (strictly org-isolated; no cross-org reads)
+    match /pilotFeedback/{feedbackId} {
+      allow get: if isValidId(feedbackId) && isSignedIn()
+        && (hasActiveMembership(existing().orgId) || isPlatformAdmin());
+      allow list: if isSignedIn()
+        && (hasActiveMembership(resource.data.orgId) || isPlatformAdmin());
+      allow create: if isVerified() && isValidId(feedbackId)
+        && hasActiveMembership(incoming().orgId)
+        && incoming().submittedBy == request.auth.uid
+        && incoming().category in ['general_feedback', 'feature_request', 'usability_issue', 'bug_report', 'integration_issue']
+        && incoming().priority in ['Low', 'Medium', 'High', 'Critical']
+        && incoming().status == 'Open'
+        && incoming().title is string && incoming().title.size() >= 3 && incoming().title.size() <= 180
+        && incoming().description is string && incoming().description.size() >= 5 && incoming().description.size() <= 2000
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(feedbackId)
+        && (isOrgAdmin(existing().orgId) || isPlatformAdmin())
+        && incoming().orgId == existing().orgId
+        && incoming().submittedBy == existing().submittedBy
+        && incoming().status in ['Open', 'Acknowledged', 'In Progress', 'Resolved', 'Closed']
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 67. Pricing Experiments (experimental draft only; Owner/Admin/PlatformAdmin)
+    match /pricingExperiments/{experimentId} {
+      allow get: if isValidId(experimentId) && isSignedIn()
+        && (isOrgAdmin(existing().orgId) || isPlatformAdmin());
+      allow list: if isSignedIn()
+        && (isOrgAdmin(resource.data.orgId) || isPlatformAdmin());
+      allow create, update: if isVerified() && isValidId(experimentId)
+        && (isOrgAdmin(incoming().orgId) || isPlatformAdmin())
+        && incoming().experimentalOnly == true
+        && incoming().status in ['Draft', 'Reviewing', 'Archived']
+        && incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 160
+        && incoming().tiers is list && incoming().tiers.size() <= 10
+        && incoming().updatedAt == request.time;
+      allow delete: if isVerified() && isValidId(experimentId)
+        && (isOrgAdmin(existing().orgId) || isPlatformAdmin());
+    }
+
+    // 68. Pilot Audit Logs (immutable append-only operational trail)
+    match /pilotAuditLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn()
+        && (isOrgAdmin(existing().orgId) || isPlatformAdmin());
+      allow list: if isSignedIn()
+        && (isOrgAdmin(resource.data.orgId) || isPlatformAdmin());
+      allow create: if isVerified() && isValidId(logId)
+        && (hasActiveMembership(incoming().orgId) || isPlatformAdmin())
+        && incoming().actorId == request.auth.uid
+        && incoming().action is string && incoming().action.size() <= 80
+        && incoming().summary is string && incoming().summary.size() <= 500
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

@@ -1,0 +1,1743 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Private user account profile isolated per authenticated UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "activeOrgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Contractor business tenant with Texas-first localization and configurable tax defaults.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "trade": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "address": { "type": "string", "maxLength": 240 },
+        "city": { "type": "string", "maxLength": 80 },
+        "state": { "type": "string", "maxLength": 80 },
+        "postalCode": { "type": "string", "maxLength": 24 },
+        "country": { "type": "string", "maxLength": 80 },
+        "currency": { "type": "string", "enum": ["USD", "CAD", "GBP", "EUR", "AUD", "KES"] },
+        "timeZone": { "type": "string", "maxLength": 80 },
+        "dateFormat": { "type": "string", "enum": ["MM/DD/YYYY", "DD/MM/YYYY", "YYYY-MM-DD"] },
+        "taxLabel": { "type": "string", "maxLength": 40 },
+        "defaultTaxRate": { "type": "number" },
+        "estimatePrefix": { "type": "string", "maxLength": 16 },
+        "invoicePrefix": { "type": "string", "maxLength": 16 },
+        "defaultTerms": { "type": "string", "maxLength": 2000 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "demoDataLoaded": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "country", "state", "currency", "timeZone", "dateFormat", "ownerId", "createdAt", "updatedAt"]
+    },
+    "Membership": {
+      "title": "Membership",
+      "description": "Organization membership linking user UID to a specific RBAC role. Document ID is {orgId}_{userId}.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["Owner", "Administrator", "Manager", "Technician"] },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 80 },
+        "skills": { "type": "array" },
+        "availability": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["Active", "Invited", "Suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "userId", "role", "displayName", "email", "status", "createdAt", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Contractor customer account scoped to an organization.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "company": { "type": "string", "maxLength": 140 },
+        "type": { "type": "string", "enum": ["Residential", "Commercial"] },
+        "status": { "type": "string", "enum": ["Active", "Inactive"] },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 240 },
+        "city": { "type": "string", "maxLength": 80 },
+        "state": { "type": "string", "maxLength": 80 },
+        "postalCode": { "type": "string", "maxLength": 24 },
+        "equipmentSummary": { "type": "string", "maxLength": 300 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "sourceLeadId": { "type": "string", "maxLength": 128 },
+        "isDemo": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "type", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Lead": {
+      "title": "Lead",
+      "description": "Inbound service enquiry and sales pipeline record.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "company": { "type": "string", "maxLength": 140 },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 240 },
+        "source": { "type": "string", "maxLength": 60 },
+        "serviceType": { "type": "string", "maxLength": 120 },
+        "enquirySummary": { "type": "string", "maxLength": 2000 },
+        "priority": { "type": "string", "enum": ["Low", "Medium", "High", "Emergency"] },
+        "followUpDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["New", "Contacted", "Qualified", "Estimate Sent", "Converted", "Lost"] },
+        "assignedToName": { "type": "string", "maxLength": 120 },
+        "estimatedValue": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "activityNotes": { "type": "array" },
+        "convertedCustomerId": { "type": "string", "maxLength": 128 },
+        "convertedJobId": { "type": "string", "maxLength": 128 },
+        "isDemo": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Job": {
+      "title": "Job",
+      "description": "Field service work order with multi-technician assignment, UTC schedule, status history, and links to leads/estimates.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobNumber": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "serviceCategory": { "type": "string", "maxLength": 80 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 140 },
+        "leadId": { "type": "string", "maxLength": 128 },
+        "estimateId": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 2500 },
+        "location": { "type": "string", "maxLength": 240 },
+        "priority": { "type": "string", "enum": ["Low", "Medium", "High", "Emergency"] },
+        "status": { "type": "string", "enum": ["New", "Pending", "Scheduled", "Dispatched", "In Progress", "On Hold", "Completed", "Cancelled"] },
+        "assignedTechName": { "type": "string", "maxLength": 120 },
+        "assignedTechIds": { "type": "array" },
+        "assignedTechNames": { "type": "array" },
+        "scheduledDate": { "type": "string", "maxLength": 32 },
+        "scheduledStart": { "type": "string", "maxLength": 40 },
+        "scheduledEnd": { "type": "string", "maxLength": 40 },
+        "estimatedDurationMinutes": { "type": "number" },
+        "actualCompletionDate": { "type": "string", "maxLength": 40 },
+        "internalNotes": { "type": "string", "maxLength": 2000 },
+        "completionNotes": { "type": "string", "maxLength": 2000 },
+        "statusHistory": { "type": "array" },
+        "conflictOverride": { "type": "object" },
+        "isDemo": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "jobNumber", "title", "customerId", "customerName", "priority", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Scheduled calendar dispatch appointment linked to a customer and optional job with UTC timestamps.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 140 },
+        "jobId": { "type": "string", "maxLength": 128 },
+        "priority": { "type": "string", "enum": ["Low", "Medium", "High", "Emergency"] },
+        "assignedTechName": { "type": "string", "maxLength": 120 },
+        "assignedTechIds": { "type": "array" },
+        "date": { "type": "string", "maxLength": 20 },
+        "startTime": { "type": "string", "maxLength": 16 },
+        "endTime": { "type": "string", "maxLength": 16 },
+        "startAtUtc": { "type": "string", "maxLength": 40 },
+        "endAtUtc": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["Scheduled", "Confirmed", "En Route", "Completed", "Cancelled"] },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "conflictOverrideReason": { "type": "string", "maxLength": 500 },
+        "isDemo": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "title", "customerName", "date", "startTime", "endTime", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Estimate": {
+      "title": "Estimate",
+      "description": "Professional estimate with decimal-safe line items, discounts, configurable tax, approval tracking, and job/invoice linking.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "estimateNumber": { "type": "string", "maxLength": 40 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 140 },
+        "customerEmail": { "type": "string", "maxLength": 200 },
+        "customerAddress": { "type": "string", "maxLength": 240 },
+        "serviceTitle": { "type": "string", "maxLength": 160 },
+        "serviceDescription": { "type": "string", "maxLength": 2500 },
+        "lineItems": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discountTotal": { "type": "number" },
+        "taxableAmount": { "type": "number" },
+        "taxRate": { "type": "number" },
+        "taxLabel": { "type": "string", "maxLength": 40 },
+        "taxAmount": { "type": "number" },
+        "total": { "type": "number" },
+        "issueDate": { "type": "string", "maxLength": 20 },
+        "validUntil": { "type": "string", "maxLength": 20 },
+        "terms": { "type": "string", "maxLength": 2000 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "approvalInstructions": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["Draft", "Sent", "Viewed", "Approved", "Rejected", "Declined", "Expired", "Converted"] },
+        "currency": { "type": "string", "maxLength": 10 },
+        "approvalTokenHash": { "type": "string", "maxLength": 64 },
+        "approvalExpiresAtIso": { "type": "string", "maxLength": 40 },
+        "sentAtIso": { "type": "string", "maxLength": 40 },
+        "viewedAtIso": { "type": "string", "maxLength": 40 },
+        "approvedAtIso": { "type": "string", "maxLength": 40 },
+        "rejectedAtIso": { "type": "string", "maxLength": 40 },
+        "respondedByName": { "type": "string", "maxLength": 140 },
+        "customerComment": { "type": "string", "maxLength": 1500 },
+        "linkedJobId": { "type": "string", "maxLength": 128 },
+        "linkedInvoiceId": { "type": "string", "maxLength": 128 },
+        "duplicatedFromId": { "type": "string", "maxLength": 128 },
+        "isDemo": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "estimateNumber", "customerId", "customerName", "serviceTitle", "lineItems", "subtotal", "taxRate", "taxAmount", "total", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Billing invoice with immutable issued totals, sequential numbering, manual payment history, and void workflow.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceNumber": { "type": "string", "maxLength": 40 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 140 },
+        "customerEmail": { "type": "string", "maxLength": 200 },
+        "customerAddress": { "type": "string", "maxLength": 240 },
+        "jobId": { "type": "string", "maxLength": 128 },
+        "jobReference": { "type": "string", "maxLength": 80 },
+        "estimateId": { "type": "string", "maxLength": 128 },
+        "lineItems": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discountTotal": { "type": "number" },
+        "taxableAmount": { "type": "number" },
+        "taxRate": { "type": "number" },
+        "taxLabel": { "type": "string", "maxLength": 40 },
+        "taxAmount": { "type": "number" },
+        "total": { "type": "number" },
+        "amountPaid": { "type": "number" },
+        "balanceDue": { "type": "number" },
+        "issueDate": { "type": "string", "maxLength": 20 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "terms": { "type": "string", "maxLength": 2000 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["Draft", "Sent", "Partially Paid", "Paid", "Overdue", "Void"] },
+        "paymentMethodNote": { "type": "string", "maxLength": 120 },
+        "payments": { "type": "array" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "issuedAtIso": { "type": "string", "maxLength": 40 },
+        "sentAtIso": { "type": "string", "maxLength": 40 },
+        "voidedAtIso": { "type": "string", "maxLength": 40 },
+        "voidedBy": { "type": "string", "maxLength": 128 },
+        "voidReason": { "type": "string", "maxLength": 500 },
+        "duplicateOverrideReason": { "type": "string", "maxLength": 500 },
+        "isDemo": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "invoiceNumber", "customerId", "customerName", "lineItems", "subtotal", "taxRate", "taxAmount", "total", "amountPaid", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Activity": {
+      "title": "Activity",
+      "description": "Organization audit feed tracking recent actions across modules.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "enum": ["customer", "lead", "job", "appointment", "estimate", "invoice", "team", "settings", "ai"] },
+        "message": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "actorId", "actorName", "category", "message", "createdAt"]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Organization subscription tier metadata (development placeholder, no live billing).",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "plan": { "type": "string", "enum": ["Starter", "Growth", "Enterprise"] },
+        "billingCycle": { "type": "string", "enum": ["Monthly", "Annual"] },
+        "status": { "type": "string", "enum": ["Trial", "Active", "Past Due"] },
+        "billingMode": { "type": "string", "enum": ["Development Preview"] },
+        "currency": { "type": "string", "maxLength": 10 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "plan", "billingCycle", "status", "billingMode", "currency", "updatedAt"]
+    },
+    "JobCounter": {
+      "title": "JobCounter",
+      "description": "Atomic per-organization sequence counter guaranteeing unique job numbers.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nextSeq": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "nextSeq", "updatedAt"]
+    },
+    "EstimateCounter": {
+      "title": "EstimateCounter",
+      "description": "Atomic per-organization sequence counter guaranteeing unique estimate numbers.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nextSeq": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "nextSeq", "updatedAt"]
+    },
+    "InvoiceCounter": {
+      "title": "InvoiceCounter",
+      "description": "Atomic per-organization sequence counter guaranteeing unique invoice numbers.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nextSeq": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "nextSeq", "updatedAt"]
+    },
+    "EstimateApprovalToken": {
+      "title": "EstimateApprovalToken",
+      "description": "Expiring SHA-256 hashed capability token for sanitized unauthenticated customer estimate approval.",
+      "type": "object",
+      "properties": {
+        "tokenHash": { "type": "string", "maxLength": 64 },
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "estimateId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Sent", "Viewed", "Approved", "Rejected"] },
+        "expiresAtMs": { "type": "number" },
+        "expiresAtIso": { "type": "string", "maxLength": 40 },
+        "revoked": { "type": "boolean" },
+        "snapshot": { "type": "object" },
+        "viewedAtIso": { "type": "string", "maxLength": 40 },
+        "respondedAtIso": { "type": "string", "maxLength": 40 },
+        "respondedByName": { "type": "string", "maxLength": 140 },
+        "customerComment": { "type": "string", "maxLength": 1500 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tokenHash", "orgId", "estimateId", "status", "expiresAtMs", "expiresAtIso", "revoked", "snapshot", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AiConversation": {
+      "title": "AiConversation",
+      "description": "User-private, org-scoped AI operations assistant conversation history.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 140 },
+        "preview": { "type": "string", "maxLength": 240 },
+        "messageCount": { "type": "number" },
+        "messages": { "type": "array" },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "updatedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "userId", "title", "preview", "messageCount", "messages", "createdAtIso", "updatedAtIso", "createdAt", "updatedAt"]
+    },
+    "AiUsageLog": {
+      "title": "AiUsageLog",
+      "description": "Immutable per-organization AI request usage and token audit log.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "model": { "type": "string", "maxLength": 80 },
+        "endpoint": { "type": "string", "maxLength": 80 },
+        "outcome": { "type": "string", "enum": ["success", "error", "rate_limited", "blocked"] },
+        "inputTokens": { "type": "number" },
+        "outputTokens": { "type": "number" },
+        "totalTokens": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 300 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "userId", "userName", "model", "endpoint", "outcome", "createdAtIso", "createdAt"]
+    },
+    "AiSettings": {
+      "title": "AiSettings",
+      "description": "Configurable per-organization AI assistant usage limits (development preview — no billing).",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "enabled": { "type": "boolean" },
+        "dailyOrgLimit": { "type": "number" },
+        "dailyUserLimit": { "type": "number" },
+        "monthlyOrgLimit": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "enabled", "dailyOrgLimit", "dailyUserLimit", "monthlyOrgLimit", "updatedBy", "updatedAt"]
+    },
+    "CustomerInvitation": {
+      "title": "CustomerInvitation",
+      "description": "Hashed expiring/revocable invitation token authorizing customer portal registration.",
+      "type": "object",
+      "properties": {
+        "tokenHash": { "type": "string", "maxLength": 64 },
+        "orgId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 140 },
+        "email": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["Pending", "Accepted", "Revoked", "Expired"] },
+        "expiresAtMs": { "type": "number" },
+        "expiresAtIso": { "type": "string", "maxLength": 40 },
+        "revoked": { "type": "boolean" },
+        "acceptedByUid": { "type": "string", "maxLength": 128 },
+        "acceptedAtIso": { "type": "string", "maxLength": 40 },
+        "emailDeliveryStatus": { "type": "string", "maxLength": 60 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tokenHash", "orgId", "customerId", "customerName", "email", "status", "expiresAtMs", "expiresAtIso", "revoked", "createdBy", "createdAtIso", "createdAt", "updatedAt"]
+    },
+    "CustomerPortalAccount": {
+      "title": "CustomerPortalAccount",
+      "description": "Customer portal identity strictly bound to one Firebase Auth UID, orgId, and customerId.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "orgId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Active", "Suspended"] },
+        "email": { "type": "string", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 140 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 240 },
+        "notificationPrefs": { "type": "object" },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "orgId", "customerId", "status", "email", "displayName", "notificationPrefs", "createdAtIso", "createdAt", "updatedAt"]
+    },
+    "CustomerRequest": {
+      "title": "CustomerRequest",
+      "description": "Customer appointment, reschedule, or cancellation requests awaiting contractor review.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 140 },
+        "customerUserId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["new_appointment", "reschedule", "cancel"] },
+        "appointmentId": { "type": "string", "maxLength": 128 },
+        "jobId": { "type": "string", "maxLength": 128 },
+        "preferredDate": { "type": "string", "maxLength": 20 },
+        "preferredTimeWindow": { "type": "string", "maxLength": 60 },
+        "serviceCategory": { "type": "string", "maxLength": 80 },
+        "reason": { "type": "string", "maxLength": 1200 },
+        "status": { "type": "string", "enum": ["Pending Review", "Approved", "Rejected"] },
+        "contractorResponse": { "type": "string", "maxLength": 1000 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "customerId", "customerName", "customerUserId", "type", "reason", "status", "createdAtIso", "createdAt", "updatedAt"]
+    },
+    "CustomerMessage": {
+      "title": "CustomerMessage",
+      "description": "Timestamped communication thread message between a customer and their contractor.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 140 },
+        "category": { "type": "string", "enum": ["enquiry", "job", "estimate", "feedback"] },
+        "relatedEntityId": { "type": "string", "maxLength": 128 },
+        "relatedEntityLabel": { "type": "string", "maxLength": 140 },
+        "subject": { "type": "string", "maxLength": 160 },
+        "body": { "type": "string", "maxLength": 3000 },
+        "senderRole": { "type": "string", "enum": ["customer", "contractor"] },
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 140 },
+        "deliveryStatus": { "type": "string", "maxLength": 60 },
+        "rating": { "type": "number" },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "customerId", "customerName", "category", "subject", "body", "senderRole", "senderUid", "senderName", "deliveryStatus", "createdAtIso", "createdAt"]
+    },
+    "CustomerNotification": {
+      "title": "CustomerNotification",
+      "description": "Customer-facing notifications with honest email delivery status.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 1000 },
+        "relatedId": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "emailStatus": { "type": "string", "maxLength": 60 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "customerId", "type", "title", "message", "read", "emailStatus", "createdAtIso", "createdAt"]
+    },
+    "CustomerPortalActivity": {
+      "title": "CustomerPortalActivity",
+      "description": "Immutable audit log of customer portal access and self-service actions.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorRole": { "type": "string", "enum": ["customer", "contractor"] },
+        "actorName": { "type": "string", "maxLength": 140 },
+        "action": { "type": "string", "maxLength": 80 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "customerId", "actorId", "actorRole", "actorName", "action", "summary", "createdAtIso", "createdAt"]
+    },
+    "ContractorWebsite": {
+      "title": "ContractorWebsite",
+      "description": "Private contractor website builder configuration, draft content, custom domain, and role permissions scoped to one organization.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "orgId": { "type": "string", "maxLength": 128 },
+        "slug": { "type": "string", "maxLength": 63, "pattern": "^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$" },
+        "templateId": { "type": "string", "enum": ["hvac", "plumbing", "electrical", "roofing", "cleaning", "home_services"] },
+        "status": { "type": "string", "enum": ["Draft", "Published", "Unpublished"] },
+        "draftContent": { "type": "object" },
+        "publishedVersion": { "type": "number" },
+        "publishedAtIso": { "type": "string", "maxLength": 40 },
+        "unpublishedAtIso": { "type": "string", "maxLength": 40 },
+        "customDomain": { "type": "object" },
+        "permissions": { "type": "object" },
+        "privacyNoticeText": { "type": "string", "maxLength": 600 },
+        "analyticsEnabled": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "slug", "templateId", "status", "draftContent", "publishedVersion", "customDomain", "permissions", "analyticsEnabled", "createdBy", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "PublishedWebsite": {
+      "title": "PublishedWebsite",
+      "description": "Publicly readable sanitized website snapshot keyed by slug when status is Published (list disabled).",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "siteId": { "type": "string", "maxLength": 128 },
+        "slug": { "type": "string", "maxLength": 63, "pattern": "^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$" },
+        "templateId": { "type": "string", "enum": ["hvac", "plumbing", "electrical", "roofing", "cleaning", "home_services"] },
+        "status": { "type": "string", "enum": ["Published", "Unpublished"] },
+        "content": { "type": "object" },
+        "publishedVersion": { "type": "number" },
+        "publishedAtIso": { "type": "string", "maxLength": 40 },
+        "privacyNoticeText": { "type": "string", "maxLength": 600 },
+        "analyticsEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "siteId", "slug", "templateId", "status", "content", "publishedVersion", "analyticsEnabled", "createdAt", "updatedAt"]
+    },
+    "WebsiteLeadSubmission": {
+      "title": "WebsiteLeadSubmission",
+      "description": "Write-only public website lead inbox keyed by SHA-256 duplicate-prevention hash.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "siteId": { "type": "string", "maxLength": 128 },
+        "slug": { "type": "string", "maxLength": 63 },
+        "referenceCode": { "type": "string", "maxLength": 32 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "serviceRequested": { "type": "string", "maxLength": 120 },
+        "serviceAddress": { "type": "string", "maxLength": 240 },
+        "preferredContactTime": { "type": "string", "maxLength": 80 },
+        "problemDescription": { "type": "string", "maxLength": 2000 },
+        "source": { "type": "string", "enum": ["Website"] },
+        "syncStatus": { "type": "string", "enum": ["Pending Sync", "Synced", "Duplicate Skipped"] },
+        "syncedToLeadId": { "type": "string", "maxLength": 128 },
+        "submittedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "siteId", "slug", "referenceCode", "name", "serviceRequested", "serviceAddress", "problemDescription", "source", "syncStatus", "submittedAtIso", "createdAt"]
+    },
+    "WebsiteAiDraft": {
+      "title": "WebsiteAiDraft",
+      "description": "AI-generated website content drafts requiring explicit contractor approval before publication.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "siteId": { "type": "string", "maxLength": 128 },
+        "contentType": { "type": "string", "enum": ["homepage_heading", "service_description", "about_us", "faqs", "seo_description", "service_area_page"] },
+        "targetField": { "type": "string", "maxLength": 120 },
+        "promptSummary": { "type": "string", "maxLength": 400 },
+        "generatedTitle": { "type": "string", "maxLength": 200 },
+        "generatedText": { "type": "string", "maxLength": 4000 },
+        "generatedItems": { "type": "array" },
+        "reviewNotice": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["Pending Review", "Approved", "Rejected"] },
+        "model": { "type": "string", "maxLength": 80 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedByName": { "type": "string", "maxLength": 120 },
+        "reviewedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "siteId", "contentType", "promptSummary", "generatedText", "reviewNotice", "status", "model", "createdBy", "createdByName", "createdAtIso", "createdAt"]
+    },
+    "WebsiteAnalyticsEvent": {
+      "title": "WebsiteAnalyticsEvent",
+      "description": "Privacy-preserving append-only website analytics event (no raw IPs or tracking cookies).",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "siteId": { "type": "string", "maxLength": 128 },
+        "slug": { "type": "string", "maxLength": 63 },
+        "eventType": { "type": "string", "enum": ["page_view", "service_view", "cta_click", "lead_submitted"] },
+        "serviceId": { "type": "string", "maxLength": 64 },
+        "serviceName": { "type": "string", "maxLength": 120 },
+        "visitorHash": { "type": "string", "maxLength": 64 },
+        "referrerHost": { "type": "string", "maxLength": 120 },
+        "dayBucket": { "type": "string", "maxLength": 16 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "siteId", "slug", "eventType", "dayBucket", "createdAtIso", "createdAt"]
+    },
+    "WebsiteAuditLog": {
+      "title": "WebsiteAuditLog",
+      "description": "Immutable audit log for website configuration, publication, AI review, and domain changes.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "siteId": { "type": "string", "maxLength": 128 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "enum": ["Owner", "Administrator", "Manager", "Technician"] },
+        "action": { "type": "string", "maxLength": 60 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "siteId", "actorId", "actorName", "actorRole", "action", "summary", "createdAtIso", "createdAt"]
+    },
+    "MarketingCampaign": {
+      "title": "MarketingCampaign",
+      "description": "Org-scoped marketing campaign with approval workflow and honest delivery state.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 600 },
+        "campaignType": { "type": "string", "enum": ["announcement", "seasonal_reminder", "promotional_offer", "maintenance_reminder", "new_service", "appreciation", "lead_followup", "re_engagement"] },
+        "channel": { "type": "string", "enum": ["email", "sms", "whatsapp"] },
+        "audienceRule": { "type": "string", "maxLength": 60 },
+        "subject": { "type": "string", "maxLength": 200 },
+        "messageBody": { "type": "string", "maxLength": 4000 },
+        "status": { "type": "string", "enum": ["Draft", "Scheduled", "Active", "Paused", "Completed", "Archived"] },
+        "approvalStatus": { "type": "string", "enum": ["Draft", "Pending Review", "Approved", "Rejected"] },
+        "deliveryStatus": { "type": "string", "maxLength": 60 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "campaignType", "channel", "audienceRule", "messageBody", "status", "approvalStatus", "deliveryStatus", "createdBy", "updatedBy", "createdAtIso", "createdAt", "updatedAt"]
+    },
+    "MarketingSegment": {
+      "title": "MarketingSegment",
+      "description": "Reusable CRM audience segmentation rule scoped to one organization.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "rule": { "type": "string", "maxLength": 60 },
+        "serviceKeyword": { "type": "string", "maxLength": 100 },
+        "areaKeyword": { "type": "string", "maxLength": 100 },
+        "inactiveDaysThreshold": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "rule", "createdBy", "createdAtIso", "createdAt", "updatedAt"]
+    },
+    "MarketingWorkflow": {
+      "title": "MarketingWorkflow",
+      "description": "Bounded follow-up and retention automation workflow (reminders/drafts only, approval gated).",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 500 },
+        "trigger": { "type": "string", "enum": ["new_lead", "unanswered_estimate", "completed_job", "maintenance_due"] },
+        "conditions": { "type": "object" },
+        "delayDays": { "type": "number" },
+        "action": { "type": "string", "enum": ["create_reminder", "create_task", "generate_draft"] },
+        "channel": { "type": "string", "enum": ["email", "sms", "whatsapp"] },
+        "requiresApproval": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "maxItemsPerRun": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "trigger", "conditions", "delayDays", "action", "channel", "requiresApproval", "active", "maxItemsPerRun", "createdBy", "createdAtIso", "createdAt", "updatedAt"]
+    },
+    "MarketingMessage": {
+      "title": "MarketingMessage",
+      "description": "Deduplicated draft, reminder, or outbound marketing message record with honest provider status.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "dedupKey": { "type": "string", "maxLength": 64 },
+        "contactType": { "type": "string", "enum": ["customer", "lead"] },
+        "contactId": { "type": "string", "maxLength": 128 },
+        "recipientName": { "type": "string", "maxLength": 140 },
+        "channel": { "type": "string", "enum": ["email", "sms", "whatsapp"] },
+        "messageKind": { "type": "string", "enum": ["reminder", "task", "draft", "campaign_send"] },
+        "subject": { "type": "string", "maxLength": 200 },
+        "body": { "type": "string", "maxLength": 4000 },
+        "approvalStatus": { "type": "string", "enum": ["Draft", "Pending Review", "Approved", "Rejected"] },
+        "deliveryStatus": { "type": "string", "maxLength": 60 },
+        "provider": { "type": "string", "enum": ["resend", "twilio", "whatsapp_business", "none"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "dedupKey", "contactType", "contactId", "recipientName", "channel", "messageKind", "body", "approvalStatus", "deliveryStatus", "provider", "createdBy", "createdAtIso", "createdAt", "updatedAt"]
+    },
+    "MarketingPreference": {
+      "title": "MarketingPreference",
+      "description": "Customer/lead communication consent, unsubscribe state, and suppression list entry.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "contactType": { "type": "string", "enum": ["customer", "lead"] },
+        "contactId": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 140 },
+        "emailConsent": { "type": "string", "enum": ["opted_in", "opted_out", "unknown"] },
+        "smsConsent": { "type": "string", "enum": ["opted_in", "opted_out", "unknown"] },
+        "whatsappConsent": { "type": "string", "enum": ["opted_in", "opted_out", "unknown"] },
+        "suppressed": { "type": "boolean" },
+        "consentSource": { "type": "string", "maxLength": 120 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "contactType", "contactId", "displayName", "emailConsent", "smsConsent", "whatsappConsent", "suppressed", "consentSource", "updatedBy", "updatedAtIso", "createdAt", "updatedAt"]
+    },
+    "MarketingAuditLog": {
+      "title": "MarketingAuditLog",
+      "description": "Immutable append-only audit trail for marketing approvals, sends, workflows, and compliance actions.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "maxLength": 60 },
+        "entityType": { "type": "string", "enum": ["campaign", "segment", "workflow", "message", "preference"] },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "actorId", "actorName", "actorRole", "action", "entityType", "entityId", "summary", "createdAtIso", "createdAt"]
+    },
+    "MarketingUnsubscribeToken": {
+      "title": "MarketingUnsubscribeToken",
+      "description": "Hashed one-click unsubscribe capability token (no list access).",
+      "type": "object",
+      "properties": {
+        "tokenHash": { "type": "string", "maxLength": 64 },
+        "orgId": { "type": "string", "maxLength": 128 },
+        "contactType": { "type": "string", "enum": ["customer", "lead"] },
+        "contactId": { "type": "string", "maxLength": 128 },
+        "channel": { "type": "string", "enum": ["email", "sms", "whatsapp"] },
+        "status": { "type": "string", "enum": ["Active", "Unsubscribed"] },
+        "unsubscribedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tokenHash", "orgId", "contactType", "contactId", "channel", "status", "createdAt", "updatedAt"]
+    },
+    "InventoryCategory": {
+      "title": "InventoryCategory",
+      "description": "Organization-scoped inventory item category.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "createdBy", "createdAtIso", "createdAt", "updatedAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Contractor inventory item with server-authoritative stock quantities and cost.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 140 },
+        "sku": { "type": "string", "maxLength": 80 },
+        "barcode": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 600 },
+        "category": { "type": "string", "maxLength": 80 },
+        "unit": { "type": "string", "maxLength": 24 },
+        "currentQty": { "type": "number" },
+        "reservedQty": { "type": "number" },
+        "availableQty": { "type": "number" },
+        "minThreshold": { "type": "number" },
+        "preferredSupplierId": { "type": "string", "maxLength": 128 },
+        "preferredSupplierName": { "type": "string", "maxLength": 140 },
+        "storageLocation": { "type": "string", "maxLength": 140 },
+        "unitCost": { "type": "number" },
+        "taxClass": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["Active", "Low Stock", "Out of Stock", "Discontinued"] },
+        "allowNegativeOverride": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "sku", "category", "unit", "currentQty", "reservedQty", "availableQty", "minThreshold", "unitCost", "status", "createdBy", "updatedBy", "createdAtIso", "createdAt", "updatedAt"]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Immutable append-only stock movement ledger with idempotency protection.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "itemId": { "type": "string", "maxLength": 128 },
+        "itemName": { "type": "string", "maxLength": 140 },
+        "sku": { "type": "string", "maxLength": 80 },
+        "movementType": { "type": "string", "enum": ["receive", "issue", "reserve", "release", "adjust", "damaged", "return", "consume"] },
+        "quantity": { "type": "number" },
+        "previousCurrentQty": { "type": "number" },
+        "newCurrentQty": { "type": "number" },
+        "previousReservedQty": { "type": "number" },
+        "newReservedQty": { "type": "number" },
+        "previousAvailableQty": { "type": "number" },
+        "newAvailableQty": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 400 },
+        "jobId": { "type": "string", "maxLength": 128 },
+        "purchaseOrderId": { "type": "string", "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "maxLength": 64 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "occurredAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "itemId", "movementType", "quantity", "reason", "idempotencyKey", "actorId", "actorName", "actorRole", "occurredAtIso", "createdAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Organization-scoped supplier directory (restricted from Technician role).",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 140 },
+        "contactPerson": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 300 },
+        "website": { "type": "string", "maxLength": 300 },
+        "category": { "type": "string", "maxLength": 80 },
+        "productsSupplied": { "type": "string", "maxLength": 500 },
+        "paymentTerms": { "type": "string", "maxLength": 100 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["Active", "Inactive"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "status", "createdBy", "updatedBy", "createdAtIso", "createdAt", "updatedAt"]
+    },
+    "PurchaseOrder": {
+      "title": "PurchaseOrder",
+      "description": "Purchase order workflow with approval history and duplicate-receipt prevention.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "poNumber": { "type": "string", "maxLength": 40 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 140 },
+        "status": { "type": "string", "enum": ["Draft", "Pending Approval", "Approved", "Sent", "Partially Received", "Received", "Cancelled"] },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discountTotal": { "type": "number" },
+        "taxRate": { "type": "number" },
+        "taxAmount": { "type": "number" },
+        "total": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "processedReceiptKeys": { "type": "array" },
+        "approvalHistory": { "type": "array" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "poNumber", "supplierId", "supplierName", "status", "items", "total", "currency", "createdBy", "updatedBy", "createdAtIso", "createdAt", "updatedAt"]
+    },
+    "JobMaterial": {
+      "title": "JobMaterial",
+      "description": "Materials allocated, reserved, issued, consumed, and returned against a job.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "jobId": { "type": "string", "maxLength": 128 },
+        "jobNumber": { "type": "string", "maxLength": 40 },
+        "itemId": { "type": "string", "maxLength": 128 },
+        "itemName": { "type": "string", "maxLength": 140 },
+        "sku": { "type": "string", "maxLength": 80 },
+        "unit": { "type": "string", "maxLength": 24 },
+        "plannedQty": { "type": "number" },
+        "reservedQty": { "type": "number" },
+        "issuedQty": { "type": "number" },
+        "consumedQty": { "type": "number" },
+        "returnedQty": { "type": "number" },
+        "status": { "type": "string", "enum": ["Planned", "Reserved", "Issued", "Consumed", "Returned"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "updatedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "jobId", "itemId", "itemName", "sku", "unit", "plannedQty", "reservedQty", "issuedQty", "consumedQty", "returnedQty", "status", "createdBy", "updatedBy", "createdAtIso", "updatedAtIso", "createdAt", "updatedAt"]
+    },
+    "InventoryAuditLog": {
+      "title": "InventoryAuditLog",
+      "description": "Immutable append-only audit trail for inventory, supplier, PO, and job material actions.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "maxLength": 60 },
+        "entityType": { "type": "string", "enum": ["category", "item", "movement", "supplier", "purchase_order", "job_material", "alert"] },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "actorId", "actorName", "actorRole", "action", "entityType", "entityId", "summary", "createdAtIso", "createdAt"]
+    },
+    "SubscriptionPlan": {
+      "title": "SubscriptionPlan",
+      "description": "Configurable SaaS draft subscription plan definitions and entitlements.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 400 },
+        "isDraftPricing": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "monthlyPrice": { "type": "number" },
+        "annualPrice": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "trialDurationDays": { "type": "number" },
+        "entitlements": { "type": "object" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAtIso": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "monthlyPrice", "annualPrice", "currency", "trialDurationDays", "entitlements", "updatedAtIso", "updatedAt"]
+    },
+    "UsageCounter": {
+      "title": "UsageCounter",
+      "description": "Atomic organization-scoped monthly usage metering counters.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "periodKey": { "type": "string", "maxLength": 10 },
+        "aiRequests": { "type": "number" },
+        "aiGeneratedContent": { "type": "number" },
+        "publishedWebsites": { "type": "number" },
+        "activeTeamMembers": { "type": "number" },
+        "marketingOperations": { "type": "number" },
+        "storageBytes": { "type": "number" },
+        "updatedAtIso": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "periodKey", "aiRequests", "aiGeneratedContent", "publishedWebsites", "activeTeamMembers", "marketingOperations", "storageBytes", "updatedAtIso", "updatedAt"]
+    },
+    "UsageEvent": {
+      "title": "UsageEvent",
+      "description": "Immutable idempotent record of successful metered usage.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "periodKey": { "type": "string", "maxLength": 10 },
+        "metric": { "type": "string", "maxLength": 40 },
+        "quantity": { "type": "number" },
+        "idempotencyKey": { "type": "string", "maxLength": 64 },
+        "source": { "type": "string", "maxLength": 80 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "occurredAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "periodKey", "metric", "quantity", "idempotencyKey", "source", "actorId", "occurredAtIso", "createdAt"]
+    },
+    "SubscriptionInvoice": {
+      "title": "SubscriptionInvoice",
+      "description": "SaaS subscription billing invoices (strictly separate from contractor customer invoices).",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "invoiceReference": { "type": "string", "maxLength": 60 },
+        "plan": { "type": "string", "enum": ["Starter", "Growth", "Enterprise"] },
+        "billingCycle": { "type": "string", "enum": ["Monthly", "Annual"] },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "periodStartIso": { "type": "string", "maxLength": 40 },
+        "periodEndIso": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Draft", "Open", "Paid", "Failed", "Void", "Refunded"] },
+        "provider": { "type": "string", "enum": ["sandbox", "stripe"] },
+        "providerReference": { "type": "string", "maxLength": 160 },
+        "verifiedByWebhook": { "type": "boolean" },
+        "sandboxMode": { "type": "boolean" },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "invoiceReference", "plan", "billingCycle", "amount", "currency", "status", "provider", "verifiedByWebhook", "sandboxMode", "createdAtIso", "createdAt", "updatedAt"]
+    },
+    "BillingWebhookEvent": {
+      "title": "BillingWebhookEvent",
+      "description": "Immutable deduplicated payment-provider webhook verification log.",
+      "type": "object",
+      "properties": {
+        "provider": { "type": "string", "enum": ["sandbox", "stripe"] },
+        "eventId": { "type": "string", "maxLength": 160 },
+        "eventType": { "type": "string", "maxLength": 100 },
+        "orgId": { "type": "string", "maxLength": 128 },
+        "signatureVerified": { "type": "boolean" },
+        "processedStatus": { "type": "string", "enum": ["processed", "ignored", "failed"] },
+        "summary": { "type": "string", "maxLength": 400 },
+        "receivedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["provider", "eventId", "eventType", "signatureVerified", "processedStatus", "summary", "receivedAtIso", "createdAt"]
+    },
+    "SubscriptionAuditLog": {
+      "title": "SubscriptionAuditLog",
+      "description": "Immutable append-only audit trail for subscription, entitlement, and admin actions.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 60 },
+        "action": { "type": "string", "maxLength": 60 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "actorId", "actorName", "actorRole", "action", "summary", "createdAtIso", "createdAt"]
+    },
+    "PlatformAdmin": {
+      "title": "PlatformAdmin",
+      "description": "Server-managed allowlist of platform administrators (no client writes).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "active": { "type": "boolean" },
+        "createdAtIso": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["uid", "email", "active"]
+    },
+    "BillingCheckoutSession": {
+      "title": "BillingCheckoutSession",
+      "description": "Server-created sandbox checkout session binding org, plan, and cycle.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "plan": { "type": "string", "enum": ["Starter", "Growth", "Enterprise"] },
+        "billingCycle": { "type": "string", "enum": ["Monthly", "Annual"] },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "provider": { "type": "string", "enum": ["sandbox", "stripe"] },
+        "sandboxMode": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["open", "completed", "expired", "cancelled"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "expiresAtIso": { "type": "string", "maxLength": 40 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "plan", "billingCycle", "amount", "currency", "provider", "sandboxMode", "status", "createdBy", "expiresAtIso", "createdAtIso", "createdAt", "updatedAt"]
+    },
+    "AnalyticsReportConfig": {
+      "title": "AnalyticsReportConfig",
+      "description": "Saved organization-scoped analytics report filter and period configurations.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 300 },
+        "period": { "type": "string", "enum": ["daily", "weekly", "monthly", "quarterly", "annual", "custom"] },
+        "customStartDate": { "type": "string", "maxLength": 16 },
+        "customEndDate": { "type": "string", "maxLength": 16 },
+        "section": { "type": "string", "enum": ["overview", "financial", "sales", "jobs", "inventory", "marketing", "forecasts"] },
+        "filters": { "type": "object" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "period", "section", "createdBy", "createdAtIso", "createdAt"]
+    },
+    "AnalyticsReportReminder": {
+      "title": "AnalyticsReportReminder",
+      "description": "Scheduled internal reminders for recurring analytics reviews and exports.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 140 },
+        "configId": { "type": "string", "maxLength": 128 },
+        "frequency": { "type": "string", "enum": ["daily", "weekly", "monthly", "quarterly", "annual"] },
+        "nextRunDate": { "type": "string", "maxLength": 16 },
+        "recipientNote": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["Active", "Paused"] },
+        "deliveryNote": { "type": "string", "maxLength": 240 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "title", "frequency", "nextRunDate", "status", "createdBy", "createdAtIso", "createdAt"]
+    },
+    "AnalyticsAuditLog": {
+      "title": "AnalyticsAuditLog",
+      "description": "Immutable audit log for sensitive analytics exports, config changes, and AI BI queries.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "enum": ["Owner", "Administrator", "Manager", "Technician"] },
+        "action": { "type": "string", "enum": ["export_csv", "export_pdf", "config_saved", "config_deleted", "reminder_created", "ai_query"] },
+        "summary": { "type": "string", "maxLength": 400 },
+        "periodLabel": { "type": "string", "maxLength": 80 },
+        "recordCount": { "type": "number" },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "actorId", "actorName", "actorRole", "action", "summary", "createdAtIso", "createdAt"]
+    },
+    "JobChecklist": {
+      "title": "JobChecklist",
+      "description": "Configurable field checklist for a job with per-item timestamps, technician attribution, and optimistic version.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "jobId": { "type": "string", "maxLength": 128 },
+        "jobNumber": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 140 },
+        "version": { "type": "number" },
+        "items": { "type": "array" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "updatedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "jobId", "jobNumber", "title", "version", "items", "updatedBy", "createdAtIso", "updatedAtIso", "createdAt", "updatedAt"]
+    },
+    "JobProgressUpdate": {
+      "title": "JobProgressUpdate",
+      "description": "Immutable append-only field technician progress updates and completion summaries with offline deduplication key.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "jobId": { "type": "string", "maxLength": 128 },
+        "jobNumber": { "type": "string", "maxLength": 40 },
+        "kind": { "type": "string", "enum": ["progress", "completion_summary", "note", "status_change"] },
+        "body": { "type": "string", "maxLength": 2000 },
+        "statusSnapshot": { "type": "string", "maxLength": 40 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "authorRole": { "type": "string", "enum": ["Owner", "Administrator", "Manager", "Technician"] },
+        "clientRequestId": { "type": "string", "maxLength": 128 },
+        "syncedFromOffline": { "type": "boolean" },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "jobId", "jobNumber", "kind", "body", "authorId", "authorName", "authorRole", "createdAtIso", "createdAt"]
+    },
+    "JobAttachment": {
+      "title": "JobAttachment",
+      "description": "Secure metadata for job photos and documents stored separately from binary payloads.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "jobId": { "type": "string", "maxLength": 128 },
+        "jobNumber": { "type": "string", "maxLength": 40 },
+        "kind": { "type": "string", "enum": ["progress_photo", "completion_photo", "document"] },
+        "filename": { "type": "string", "maxLength": 160 },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp", "application/pdf", "text/plain"] },
+        "sizeBytes": { "type": "number" },
+        "retentionUntilIso": { "type": "string", "maxLength": 40 },
+        "uploadedBy": { "type": "string", "maxLength": 128 },
+        "uploadedByName": { "type": "string", "maxLength": 120 },
+        "caption": { "type": "string", "maxLength": 300 },
+        "uploadedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "jobId", "jobNumber", "kind", "filename", "mimeType", "sizeBytes", "retentionUntilIso", "uploadedBy", "uploadedAtIso", "createdAt"]
+    },
+    "JobAttachmentContent": {
+      "title": "JobAttachmentContent",
+      "description": "Server-only private base64 binary storage for validated job attachments (zero client SDK access).",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "jobId": { "type": "string", "maxLength": 128 },
+        "attachmentId": { "type": "string", "maxLength": 128 },
+        "mimeType": { "type": "string", "maxLength": 80 },
+        "dataBase64": { "type": "string" },
+        "sizeBytes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "jobId", "attachmentId", "mimeType", "dataBase64", "sizeBytes", "createdAt"]
+    },
+    "MaterialRequest": {
+      "title": "MaterialRequest",
+      "description": "Field technician material requests routed to Managers for fulfillment through Phase 9 inventory endpoints.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "jobId": { "type": "string", "maxLength": 128 },
+        "jobNumber": { "type": "string", "maxLength": 40 },
+        "itemId": { "type": "string", "maxLength": 128 },
+        "itemName": { "type": "string", "maxLength": 160 },
+        "sku": { "type": "string", "maxLength": 64 },
+        "requestedQty": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 32 },
+        "urgency": { "type": "string", "enum": ["Normal", "Urgent"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Fulfilled", "Rejected"] },
+        "requestedBy": { "type": "string", "maxLength": 128 },
+        "requestedByName": { "type": "string", "maxLength": 120 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedByName": { "type": "string", "maxLength": 120 },
+        "reviewedAtIso": { "type": "string", "maxLength": 40 },
+        "reviewNote": { "type": "string", "maxLength": 400 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "updatedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "jobId", "jobNumber", "itemName", "requestedQty", "unit", "urgency", "status", "requestedBy", "createdAtIso", "updatedAtIso", "createdAt", "updatedAt"]
+    },
+    "JobAcknowledgement": {
+      "title": "JobAcknowledgement",
+      "description": "Hashed expiring capability tokens for customer job-completion acknowledgement (not proof of payment).",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "jobId": { "type": "string", "maxLength": 128 },
+        "jobNumber": { "type": "string", "maxLength": 40 },
+        "orgName": { "type": "string", "maxLength": 160 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 140 },
+        "serviceSummary": { "type": "string", "maxLength": 800 },
+        "status": { "type": "string", "enum": ["Pending", "Acknowledged", "Declined"] },
+        "verificationCodeHash": { "type": "string", "maxLength": 64 },
+        "expiresAtIso": { "type": "string", "maxLength": 40 },
+        "expiresAtMs": { "type": "number" },
+        "verifiedName": { "type": "string", "maxLength": 140 },
+        "customerComment": { "type": "string", "maxLength": 1000 },
+        "acknowledgedAtIso": { "type": "string", "maxLength": 40 },
+        "notPaymentDisclaimer": { "type": "string", "maxLength": 300 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "jobId", "jobNumber", "orgName", "customerId", "customerName", "serviceSummary", "status", "expiresAtIso", "expiresAtMs", "notPaymentDisclaimer", "createdBy", "createdAtIso", "createdAt"]
+    },
+    "TechnicianNotification": {
+      "title": "TechnicianNotification",
+      "description": "Privacy-safe, recipient-scoped notifications for field technicians (no lock-screen PII).",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["job_assigned", "schedule_changed", "job_cancelled", "customer_message", "material_request", "job_update"] },
+        "title": { "type": "string", "maxLength": 120 },
+        "body": { "type": "string", "maxLength": 300 },
+        "jobId": { "type": "string", "maxLength": 128 },
+        "jobNumber": { "type": "string", "maxLength": 40 },
+        "read": { "type": "boolean" },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "recipientUid", "type", "title", "body", "read", "createdAtIso", "createdAt"]
+    },
+    "TechnicianNotificationPref": {
+      "title": "TechnicianNotificationPref",
+      "description": "User-scoped notification preferences per organization.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "jobAssigned": { "type": "boolean" },
+        "scheduleChanged": { "type": "boolean" },
+        "jobCancelled": { "type": "boolean" },
+        "customerMessage": { "type": "boolean" },
+        "materialRequest": { "type": "boolean" },
+        "jobUpdate": { "type": "boolean" },
+        "hideSensitivePreview": { "type": "boolean" },
+        "updatedAtIso": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "userId", "jobAssigned", "scheduleChanged", "jobCancelled", "customerMessage", "materialRequest", "jobUpdate", "hideSensitivePreview", "updatedAtIso"]
+    },
+    "PilotEnrollment": {
+      "title": "PilotEnrollment",
+      "description": "Controlled pilot enrollment tracking record for an organization.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "orgName": { "type": "string", "maxLength": 160 },
+        "trade": { "type": "string", "maxLength": 80 },
+        "contactName": { "type": "string", "maxLength": 120 },
+        "contactEmail": { "type": "string", "maxLength": 200 },
+        "pilotStartDate": { "type": "string", "maxLength": 20 },
+        "reviewDate": { "type": "string", "maxLength": 20 },
+        "onboardingStatus": { "type": "string", "enum": ["Not Started", "In Progress", "Completed", "On Hold"] },
+        "evaluationStatus": { "type": "string", "enum": ["Pending", "Active Pilot", "Under Review", "Graduated", "Exited"] },
+        "onboardingCompletionPct": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "updatedAtIso": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "orgName", "contactName", "contactEmail", "onboardingStatus", "evaluationStatus", "onboardingCompletionPct", "createdBy", "createdAtIso", "updatedAtIso"]
+    },
+    "OnboardingProgress": {
+      "title": "OnboardingProgress",
+      "description": "Resumable 11-step contractor onboarding progress record.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "steps": { "type": "array" },
+        "completionPct": { "type": "number" },
+        "customerImportConsentGranted": { "type": "boolean" },
+        "customerImportConsentAtIso": { "type": "string", "maxLength": 40 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAtIso": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "steps", "completionPct", "customerImportConsentGranted", "updatedBy", "updatedAtIso"]
+    },
+    "PilotFeedback": {
+      "title": "PilotFeedback",
+      "description": "Org-isolated pilot feedback, bug report, feature request, or integration issue.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "orgName": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["general_feedback", "feature_request", "usability_issue", "bug_report", "integration_issue"] },
+        "priority": { "type": "string", "enum": ["Low", "Medium", "High", "Critical"] },
+        "status": { "type": "string", "enum": ["Open", "Acknowledged", "In Progress", "Resolved", "Closed"] },
+        "title": { "type": "string", "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "submittedBy": { "type": "string", "maxLength": 128 },
+        "submittedByName": { "type": "string", "maxLength": 120 },
+        "submittedByRole": { "type": "string", "maxLength": 40 },
+        "adminResponse": { "type": "string", "maxLength": 2000 },
+        "respondedBy": { "type": "string", "maxLength": 128 },
+        "respondedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "updatedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "category", "priority", "status", "title", "description", "submittedBy", "createdAtIso", "updatedAtIso"]
+    },
+    "PricingExperiment": {
+      "title": "PricingExperiment",
+      "description": "Internal draft pricing experiment (never activates live billing).",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "hypothesis": { "type": "string", "maxLength": 1000 },
+        "experimentalOnly": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["Draft", "Reviewing", "Archived"] },
+        "tiers": { "type": "array" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "updatedAtIso": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "experimentalOnly", "status", "tiers", "createdBy", "createdAtIso", "updatedAtIso"]
+    },
+    "PilotAuditLog": {
+      "title": "PilotAuditLog",
+      "description": "Immutable append-only audit log for pilot operations and import consents.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "maxLength": 128 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "maxLength": 80 },
+        "entityType": { "type": "string", "maxLength": 60 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "actorId", "actorName", "action", "entityType", "entityId", "summary", "createdAtIso"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user profiles isolated by auth UID."
+    },
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Contractor organization settings and Texas-first localization defaults."
+    },
+    "/memberships/{membershipId}": {
+      "schema": { "$ref": "#/entities/Membership" },
+      "description": "RBAC memberships keyed by {orgId}_{userId}."
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Customer directory records scoped by orgId."
+    },
+    "/leads/{leadId}": {
+      "schema": { "$ref": "#/entities/Lead" },
+      "description": "Sales enquiry pipeline records scoped by orgId."
+    },
+    "/jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/Job" },
+      "description": "Field service jobs scoped by orgId."
+    },
+    "/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Calendar appointments scoped by orgId."
+    },
+    "/estimates/{estimateId}": {
+      "schema": { "$ref": "#/entities/Estimate" },
+      "description": "Customer estimates scoped by orgId."
+    },
+    "/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Invoices and development payment status records scoped by orgId."
+    },
+    "/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/Activity" },
+      "description": "Recent activity feed scoped by orgId."
+    },
+    "/subscriptions/{orgId}": {
+      "schema": { "$ref": "#/entities/Subscription" },
+      "description": "Organization subscription record (development preview)."
+    },
+    "/jobCounters/{orgId}": {
+      "schema": { "$ref": "#/entities/JobCounter" },
+      "description": "Atomic per-organization unique job numbering sequence."
+    },
+    "/estimateCounters/{orgId}": {
+      "schema": { "$ref": "#/entities/EstimateCounter" },
+      "description": "Atomic per-organization unique estimate numbering sequence."
+    },
+    "/invoiceCounters/{orgId}": {
+      "schema": { "$ref": "#/entities/InvoiceCounter" },
+      "description": "Atomic per-organization unique invoice numbering sequence."
+    },
+    "/estimateApprovalTokens/{tokenHash}": {
+      "schema": { "$ref": "#/entities/EstimateApprovalToken" },
+      "description": "Hashed expiring capability tokens for customer estimate approval (no list access)."
+    },
+    "/aiConversations/{convId}": {
+      "schema": { "$ref": "#/entities/AiConversation" },
+      "description": "User-private, org-scoped AI operations assistant conversations."
+    },
+    "/aiUsageLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AiUsageLog" },
+      "description": "Immutable per-organization AI request usage and token logs."
+    },
+    "/aiSettings/{orgId}": {
+      "schema": { "$ref": "#/entities/AiSettings" },
+      "description": "Configurable per-organization AI usage limits (no billing charges in preview)."
+    },
+    "/customerInvitations/{tokenHash}": {
+      "schema": { "$ref": "#/entities/CustomerInvitation" },
+      "description": "Hashed expiring/revocable customer portal invitations (no public list access)."
+    },
+    "/customerPortalAccounts/{userId}": {
+      "schema": { "$ref": "#/entities/CustomerPortalAccount" },
+      "description": "Customer portal identity strictly bound to one Firebase Auth UID, orgId, and customerId."
+    },
+    "/customerRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/CustomerRequest" },
+      "description": "Customer appointment, reschedule, and cancellation requests pending contractor review."
+    },
+    "/customerMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/CustomerMessage" },
+      "description": "Customer-contractor timestamped communication history."
+    },
+    "/customerNotifications/{notifId}": {
+      "schema": { "$ref": "#/entities/CustomerNotification" },
+      "description": "Customer portal notifications with honest delivery status."
+    },
+    "/customerPortalActivity/{actId}": {
+      "schema": { "$ref": "#/entities/CustomerPortalActivity" },
+      "description": "Immutable customer portal activity audit log."
+    },
+    "/contractorWebsites/{siteId}": {
+      "schema": { "$ref": "#/entities/ContractorWebsite" },
+      "description": "Private contractor website builder configuration and draft content per organization."
+    },
+    "/publishedWebsites/{slug}": {
+      "schema": { "$ref": "#/entities/PublishedWebsite" },
+      "description": "Publicly readable published website snapshots keyed by slug (list disabled)."
+    },
+    "/websiteLeadSubmissions/{dedupHash}": {
+      "schema": { "$ref": "#/entities/WebsiteLeadSubmission" },
+      "description": "Write-only public website lead submission inbox with SHA-256 duplicate protection."
+    },
+    "/websiteAiDrafts/{draftId}": {
+      "schema": { "$ref": "#/entities/WebsiteAiDraft" },
+      "description": "AI-generated website content drafts awaiting contractor review and approval."
+    },
+    "/websiteAnalyticsEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/WebsiteAnalyticsEvent" },
+      "description": "Privacy-preserving append-only website visit and conversion analytics events."
+    },
+    "/websiteAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/WebsiteAuditLog" },
+      "description": "Immutable audit logs for website publish, unpublish, domain, and permission changes."
+    },
+    "/marketingCampaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/MarketingCampaign" },
+      "description": "Organization-scoped marketing campaigns with approval workflow."
+    },
+    "/marketingSegments/{segmentId}": {
+      "schema": { "$ref": "#/entities/MarketingSegment" },
+      "description": "Reusable CRM audience segments scoped to one organization."
+    },
+    "/marketingWorkflows/{workflowId}": {
+      "schema": { "$ref": "#/entities/MarketingWorkflow" },
+      "description": "Bounded follow-up and retention workflows (drafts and reminders only)."
+    },
+    "/marketingMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/MarketingMessage" },
+      "description": "Deduplicated marketing drafts, reminders, and provider send records."
+    },
+    "/marketingPreferences/{prefId}": {
+      "schema": { "$ref": "#/entities/MarketingPreference" },
+      "description": "Customer/lead communication consent, unsubscribe, and suppression records."
+    },
+    "/marketingAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/MarketingAuditLog" },
+      "description": "Immutable audit log for marketing, compliance, consent, and unsubscribe actions."
+    },
+    "/marketingUnsubscribeTokens/{tokenHash}": {
+      "schema": { "$ref": "#/entities/MarketingUnsubscribeToken" },
+      "description": "Hashed capability tokens for one-click marketing unsubscribes (no list access)."
+    },
+    "/inventoryCategories/{categoryId}": {
+      "schema": { "$ref": "#/entities/InventoryCategory" },
+      "description": "Organization-scoped inventory item categories."
+    },
+    "/inventoryItems/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Organization-scoped inventory items with server-authoritative stock quantities."
+    },
+    "/stockMovements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Immutable append-only stock movement ledger."
+    },
+    "/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Organization-scoped supplier directory restricted to Manager+."
+    },
+    "/purchaseOrders/{poId}": {
+      "schema": { "$ref": "#/entities/PurchaseOrder" },
+      "description": "Purchase orders with approval history and receipt deduplication."
+    },
+    "/jobMaterials/{jobMaterialId}": {
+      "schema": { "$ref": "#/entities/JobMaterial" },
+      "description": "Job material allocations, reservations, issues, consumption, and returns."
+    },
+    "/inventoryAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/InventoryAuditLog" },
+      "description": "Immutable append-only inventory audit log."
+    },
+    "/subscriptionPlans/{planId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPlan" },
+      "description": "Configurable SaaS draft subscription plan catalog."
+    },
+    "/usageCounters/{counterId}": {
+      "schema": { "$ref": "#/entities/UsageCounter" },
+      "description": "Organization-scoped monthly atomic usage counters."
+    },
+    "/usageEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/UsageEvent" },
+      "description": "Immutable idempotent usage metering events."
+    },
+    "/subscriptionInvoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/SubscriptionInvoice" },
+      "description": "SaaS subscription billing history (separate from customer invoices)."
+    },
+    "/billingWebhookEvents/{eventHash}": {
+      "schema": { "$ref": "#/entities/BillingWebhookEvent" },
+      "description": "Immutable deduplicated payment-provider webhook event log."
+    },
+    "/subscriptionAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/SubscriptionAuditLog" },
+      "description": "Immutable append-only subscription and admin audit log."
+    },
+    "/platformAdmins/{uid}": {
+      "schema": { "$ref": "#/entities/PlatformAdmin" },
+      "description": "Server-managed platform administrator records (no client writes)."
+    },
+    "/billingCheckoutSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/BillingCheckoutSession" },
+      "description": "Server-created sandbox checkout sessions."
+    },
+    "/analyticsReportConfigs/{configId}": {
+      "schema": { "$ref": "#/entities/AnalyticsReportConfig" },
+      "description": "Saved organization-scoped analytics report filter and period configurations."
+    },
+    "/analyticsReportReminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/AnalyticsReportReminder" },
+      "description": "Scheduled internal reminders for recurring analytics reviews and exports."
+    },
+    "/analyticsAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AnalyticsAuditLog" },
+      "description": "Immutable audit log for analytics exports, config changes, and AI BI queries."
+    },
+    "/jobChecklists/{checklistId}": {
+      "schema": { "$ref": "#/entities/JobChecklist" },
+      "description": "Configurable job checklists with item timestamps and optimistic concurrency versions."
+    },
+    "/jobProgressUpdates/{updateId}": {
+      "schema": { "$ref": "#/entities/JobProgressUpdate" },
+      "description": "Immutable append-only field job progress updates and completion summaries."
+    },
+    "/jobAttachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/JobAttachment" },
+      "description": "Metadata for secured job photos and documents with retention policies."
+    },
+    "/jobAttachmentContents/{attachmentId}": {
+      "schema": { "$ref": "#/entities/JobAttachmentContent" },
+      "description": "Server-only private attachment payload storage (zero client SDK access)."
+    },
+    "/materialRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/MaterialRequest" },
+      "description": "Technician field material requests fulfilled through Phase 9 inventory endpoints."
+    },
+    "/jobAcknowledgements/{tokenHash}": {
+      "schema": { "$ref": "#/entities/JobAcknowledgement" },
+      "description": "Hashed expiring capability tokens for customer job-completion acknowledgements."
+    },
+    "/technicianNotifications/{notifId}": {
+      "schema": { "$ref": "#/entities/TechnicianNotification" },
+      "description": "Recipient-scoped privacy-safe notifications for field technicians."
+    },
+    "/technicianNotificationPrefs/{prefId}": {
+      "schema": { "$ref": "#/entities/TechnicianNotificationPref" },
+      "description": "Per-user, per-organization notification preferences."
+    },
+    "/pilotEnrollments/{orgId}": {
+      "schema": { "$ref": "#/entities/PilotEnrollment" },
+      "description": "Controlled pilot enrollment status records (Owner/Admin/PlatformAdmin)."
+    },
+    "/onboardingProgress/{orgId}": {
+      "schema": { "$ref": "#/entities/OnboardingProgress" },
+      "description": "Resumable 11-step contractor onboarding progress records."
+    },
+    "/pilotFeedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/PilotFeedback" },
+      "description": "Strictly org-isolated pilot feedback, bugs, feature requests, and support items."
+    },
+    "/pricingExperiments/{experimentId}": {
+      "schema": { "$ref": "#/entities/PricingExperiment" },
+      "description": "Experimental draft pricing structures (never activates live billing)."
+    },
+    "/pilotAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/PilotAuditLog" },
+      "description": "Immutable append-only pilot operational and consent audit trail."
+    }
+  }
+}
