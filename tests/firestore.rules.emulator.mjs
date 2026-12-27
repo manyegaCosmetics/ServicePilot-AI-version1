@@ -6,7 +6,7 @@
  * full integration coverage for Phases 6–15, Platform Admin, Customer Portal,
  * capability tokens, and server-only collections.
  *
- * Run via npm/bun + Java JDK 21+:
+ * Run via npm/bun + Java JDK 25+ (required by firebase-tools@16.0.1):
  *   npx firebase emulators:exec --only firestore --project servicepilot-rules-test \
  *     "node --test tests/firestore.rules.emulator.mjs"
  *
