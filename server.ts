@@ -284,6 +284,78 @@ const ai = new GoogleGenAI({
   httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
 });
 
+const GEMINI_TIMEOUT_MS = 30_000;
+const GEMINI_MAX_RETRIES = 1;
+
+function classifyGeminiError(err: unknown): { status: number; message: string; retryable: boolean } {
+  const rawStatus = (err as { status?: number })?.status;
+  const rawMessage = err instanceof Error ? err.message : String(err || 'AI service request failed.');
+  const lower = rawMessage.toLowerCase();
+
+  if (lower.includes('timed out') || lower.includes('timeout') || lower.includes('aborted')) {
+    return { status: 504, message: 'AI request timed out. Please try again in a moment.', retryable: true };
+  }
+  if (rawStatus === 429 || lower.includes('resource_exhausted') || lower.includes('rate limit') || lower.includes('quota')) {
+    return { status: 429, message: 'AI service rate limit or quota reached. Please wait briefly and try again.', retryable: true };
+  }
+  if (rawStatus === 503 || lower.includes('unavailable') || lower.includes('overloaded')) {
+    return { status: 503, message: 'AI service is temporarily unavailable. Please try again shortly.', retryable: true };
+  }
+  if (rawStatus === 401 || rawStatus === 403 || lower.includes('api key') || lower.includes('permission')) {
+    return { status: 502, message: 'AI provider authentication failed. Verify the server-side Gemini credential.', retryable: false };
+  }
+  if (
+    lower.includes('fetch failed') ||
+    lower.includes('econnreset') ||
+    lower.includes('enotfound') ||
+    lower.includes('socket hang up')
+  ) {
+    return { status: 502, message: 'Temporary network error contacting the AI provider. Please try again.', retryable: true };
+  }
+  return {
+    status: typeof rawStatus === 'number' && rawStatus >= 400 && rawStatus < 600 ? rawStatus : 502,
+    message: 'AI service request failed. Please try again.',
+    retryable: false,
+  };
+}
+
+type InteractionCreateArg = Parameters<typeof ai.interactions.create>[0];
+type NonStreamInteractionResult = Extract<
+  Awaited<ReturnType<typeof ai.interactions.create>>,
+  { output_text?: string }
+>;
+
+async function runGeminiInteraction(
+  params: InteractionCreateArg
+): Promise<NonStreamInteractionResult> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= GEMINI_MAX_RETRIES; attempt += 1) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([
+        ai.interactions.create(params),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`Gemini interaction timed out after ${GEMINI_TIMEOUT_MS}ms`)),
+            GEMINI_TIMEOUT_MS
+          );
+        }),
+      ]);
+      return result as NonStreamInteractionResult;
+    } catch (err) {
+      lastErr = err;
+      const classified = classifyGeminiError(err);
+      if (!classified.retryable || attempt >= GEMINI_MAX_RETRIES) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  throw lastErr;
+}
+
 // Cache Google public x509 certs for Firebase ID token verification (zero IAM needed)
 let cachedCerts: Record<string, string> = {};
 let certsExpiryMs = 0;
@@ -4349,7 +4421,7 @@ Rules:
       : prompt.trim();
 
     try {
-      const interaction = await ai.interactions.create({
+      const interaction = await runGeminiInteraction({
         model: 'gemini-helium',
         input: fullInput,
         system_instruction: systemInstruction,
@@ -4364,10 +4436,10 @@ Rules:
 
       res.json({ output, model: 'gemini-helium', task: safeTask });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'AI service request failed.';
-      const status = (err as { status?: number })?.status;
-      res.status(typeof status === 'number' && status >= 400 && status < 600 ? status : 502).json({
-        error: `Gemini API request failed: ${message}`,
+      const classified = classifyGeminiError(err);
+      runtimeMonitor.recordServerError('/api/ai/assist', classified.status, err);
+      res.status(classified.status).json({
+        error: classified.message,
       });
     }
   });
@@ -4389,7 +4461,7 @@ Rules:
     const safeCurrency = typeof currency === 'string' ? currency.trim().slice(0, 10) : 'USD';
 
     try {
-      const interaction = await ai.interactions.create({
+      const interaction = await runGeminiInteraction({
         model: 'gemini-helium',
         input: `Generate a practical contractor estimate draft for: "${serviceTitle.trim()}". Currency: ${safeCurrency}. Additional context: ${safeNotes || 'Standard residential/commercial HVAC service scope.'}`,
         system_instruction:
@@ -4430,8 +4502,9 @@ Rules:
       const parsed = JSON.parse(raw);
       res.json(parsed);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Unable to generate estimate draft.';
-      res.status(502).json({ error: `Gemini API request failed: ${message}` });
+      const classified = classifyGeminiError(err);
+      runtimeMonitor.recordServerError('/api/ai/estimate-draft', classified.status, err);
+      res.status(classified.status).json({ error: classified.message });
     }
   });
 
@@ -4744,7 +4817,7 @@ SAFE ACTIONS POLICY:
 ${historyBlock ? `Recent Conversation:\n${historyBlock}\n\n` : ''}Current User Question:
 ${sanitizeUntrustedText(message, 4000)}`;
 
-      const interaction = await ai.interactions.create({
+      const interaction = await runGeminiInteraction({
         model: AI_MODEL_NAME,
         input: promptInput,
         system_instruction: systemInstruction,
@@ -4913,7 +4986,7 @@ ${sanitizeUntrustedText(message, 4000)}`;
       const det = buildDeterministicReportMetrics(reportType as AiReportType, snapshot);
       const metricsBlock = det.metrics.map((m) => `- ${m.label}: ${m.value} (Source: ${m.source})`).join('\n');
 
-      const interaction = await ai.interactions.create({
+      const interaction = await runGeminiInteraction({
         model: AI_MODEL_NAME,
         input: `${snapshot.serializedContext}\n\nREPORT TO SUMMARIZE: ${det.title}\nDATE RANGE: ${det.dateRange.label}\nVERIFIED SERVER-COMPUTED METRICS:\n${metricsBlock}\n\nWrite a concise executive narrative strictly grounded in these verified figures, list confirmed facts, and give practical operational recommendations.`,
         system_instruction: `You are ServicePilot AI reporting analyst. ${AI_COMMON_SECURITY_RULES}\nNever alter or contradict the VERIFIED SERVER-COMPUTED METRICS provided.`,
@@ -5063,7 +5136,7 @@ ${sanitizeUntrustedText(message, 4000)}`;
         }
       }
 
-      const interaction = await ai.interactions.create({
+      const interaction = await runGeminiInteraction({
         model: AI_MODEL_NAME,
         input: `Business: ${sanitizeUntrustedText(orgMeta.name, 120)} (${orgMeta.currency}, ${orgMeta.timeZone})
 Sender: ${sanitizeUntrustedText(mem.displayName, 80)} (${mem.role})
@@ -5340,7 +5413,7 @@ Draft a polished, human-ready message that requires contractor review before sen
         return;
       }
 
-      const interaction = await ai.interactions.create({
+      const interaction = await runGeminiInteraction({
         model: AI_MODEL_NAME,
         input: `Business: ${orgMeta.name}\nPrepare a clean, ready-to-review draft for safe action "${actionType}".\n${contextText}`,
         system_instruction: `You are ServicePilot AI. ${AI_COMMON_SECURITY_RULES}\nExplicitly note this draft was NOT sent or committed to financial records.`,
@@ -8251,7 +8324,7 @@ Content Task: ${contentType.replace(/_/g, ' ')}
 Target Field: ${sanitizeUntrustedText(targetField || contentType, 100)}
 Additional Contractor Notes: ${sanitizeUntrustedText(instructions || 'Write clear, helpful, local-contractor website copy.', 900)}`;
 
-      const interaction = await ai.interactions.create({
+      const interaction = await runGeminiInteraction({
         model: AI_MODEL_NAME,
         input: promptInput,
         system_instruction: `You are the ServicePilot AI Website Content Assistant helping trade contractors draft website copy.
@@ -10541,7 +10614,7 @@ STRICT TRUTHFULNESS RULES:
         ? decodeFirestoreDoc<Record<string, unknown>>(orgId, ((await orgResp.json()) as { fields?: Record<string, FirestoreValue> }).fields || {})
         : {};
 
-      const interaction = await ai.interactions.create({
+      const interaction = await runGeminiInteraction({
         model: 'gemini-helium',
         store: false,
         system_instruction:
@@ -12356,7 +12429,7 @@ STRICT TRUTHFULNESS RULES:
         })),
       };
 
-      const interaction = await ai.interactions.create({
+      const interaction = await runGeminiInteraction({
         model: 'gemini-helium',
         store: false,
         system_instruction:
@@ -14585,7 +14658,7 @@ STRICT TRUTHFULNESS RULES:
         dataSources: ov.dataSources,
       };
 
-      const interaction = await ai.interactions.create({
+      const interaction = await runGeminiInteraction({
         model: 'gemini-helium',
         store: false,
         system_instruction:

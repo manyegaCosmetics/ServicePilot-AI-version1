@@ -35,9 +35,9 @@ ServicePilot AI is prepared for **completely separate Firebase staging and produ
    ```bash
    firebase use
    ```
-2. Run the Firestore Emulator rules suite in CI or a local machine with **Node.js 24+** and **Java JDK 21+**:
+2. Run the Firestore Emulator rules suite in CI or a local machine with **Node.js 24+** and **Java JDK 25+** (required by `firebase-tools@16.0.1`):
    ```bash
-   firebase emulators:exec --only firestore "node tests/firestore.rules.emulator.mjs"
+   bunx firebase emulators:exec --only firestore --project servicepilot-rules-test "node --test tests/firestore.rules.emulator.mjs"
    ```
 3. **Production rules deploy** (explicit database target only; never wipes records):
    ```bash
@@ -164,8 +164,9 @@ ServicePilot AI is prepared for **completely separate Firebase staging and produ
 ## 10. Known Limitations & Phase 16 Readiness Decision
 
 - **Remote Rules Deployment Pending:** All 68 rules pass local validation and static checks, but have **not** yet been deployed remotely from this environment.
-- **Firestore Emulator Unavailable Locally:** No Java JDK is installed in this container; execute `tests/firestore.rules.emulator.mjs` in CI with Java 21+.
-- **Attachment Size Cap:** Active Firestore storage caps uploads at **600 KB** until migrated to private Cloud Storage.
+- **Firestore Emulator Unavailable Locally:** No Java JDK is installed in this container; execute `tests/firestore.rules.emulator.mjs` in CI with **Java JDK 25+** (required by `firebase-tools@16.0.1`).
+- **Attachment Size Cap:** Active Firestore storage caps uploads at **600 KB** until migrated to private Cloud Storage (default-deny `storage.rules` is committed for safety).
 - **Unauthenticated Capability Routes:** Public capability-token endpoints (`estimateApprovalTokens`, `jobAcknowledgements`, unauthenticated billing webhooks) fail closed cleanly when no server-side Firestore credential or Admin SDK is configured.
 - **In-Memory Telemetry & Rate Limiters:** Counters reset per instance restart; back with Redis / Cloud Monitoring when scaling horizontally.
-- **Phase 16 Go/No-Go Decision:** **Conditional GO for Phase 16 Deployment & Controlled Staging QA** — code and security freeze complete, zero dependency vulnerabilities, all 87+ tests passing. Before onboarding real pilot customers: deploy the 68-collection `firestore.rules`, run the CI Firestore Emulator suite, verify signed-in multi-org QA, and keep Stripe in `sandbox` mode.
+- **Master Maintenance Docs:** See `docs/PROJECT_HEALTH.md`, `docs/MASTER_ISSUE_REGISTER.md`, `docs/REPAIR_HISTORY.md`, `docs/DEPLOYMENT_READINESS.md`, `docs/RECOVERY_AND_BACKUP.md`, and `docs/FUTURE_MAINTENANCE.md`.
+- **Phase 16+ Go/No-Go Decision:** **Conditional GO for Staging QA & Controlled Rules Deployment** — code and security freeze preserved, zero dependency vulnerabilities, **97 / 97** automated tests passing. Before onboarding real pilot customers: sync to GitHub, confirm green CI under Java 25, deploy the 68-collection `firestore.rules` explicitly to `ai-studio-remixservicepilo-205b2f2d-7998-4776-a91f-1e584e10070c`, verify signed-in multi-org QA, and keep Stripe in `sandbox` mode.

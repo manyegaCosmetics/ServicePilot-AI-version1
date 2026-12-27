@@ -3964,6 +3964,34 @@ test('AuthContext refreshes ID token after verification, guards workspace creati
   assert.match(authPagesSrc, /setError\(mapFirebaseAuthError\(e\)\);/, 'Resend verification button must format auth errors via mapFirebaseAuthError');
 });
 
+test('Self-healing safeguards enforce ErrorBoundary, default-deny storage.rules, Gemini timeout/retry wrapper, and CI JDK 25 / Node 24', () => {
+  const mainSrc = fs.readFileSync(path.resolve(ROOT, 'src/main.tsx'), 'utf-8');
+  assert.match(mainSrc, /<ErrorBoundary>/, 'Root App must be wrapped in ErrorBoundary');
+  const boundarySrc = fs.readFileSync(path.resolve(ROOT, 'src/components/ErrorBoundary.tsx'), 'utf-8');
+  assert.match(boundarySrc, /componentDidCatch/, 'ErrorBoundary must implement componentDidCatch');
+
+  const storageRules = fs.readFileSync(path.resolve(ROOT, 'storage.rules'), 'utf-8');
+  assert.match(storageRules, /allow read, write: if false;/, 'storage.rules must default-deny all reads and writes');
+  assert.doesNotMatch(storageRules, /allow\s+[^;]*:\s*if\s+true\s*;/, 'storage.rules must never allow public access');
+
+  const serverSrc = fs.readFileSync(path.resolve(ROOT, 'server.ts'), 'utf-8');
+  const rawCalls = [...serverSrc.matchAll(/await\s+ai\.interactions\.create\(/g)];
+  assert.equal(rawCalls.length, 0, 'All Gemini calls must route through runGeminiInteraction timeout/retry wrapper');
+  assert.match(serverSrc, /const GEMINI_TIMEOUT_MS = 30_000;/);
+  assert.match(serverSrc, /function classifyGeminiError\(/);
+  assert.match(serverSrc, /async function runGeminiInteraction\(/);
+
+  const ciSrc = fs.readFileSync(path.resolve(ROOT, '.github/workflows/firestore-rules-ci.yml'), 'utf-8');
+  assert.match(ciSrc, /actions\/checkout@v5/);
+  assert.match(ciSrc, /actions\/setup-node@v5/);
+  assert.match(ciSrc, /actions\/setup-java@v5/);
+  assert.match(ciSrc, /java-version:\s*'25'/);
+  assert.match(ciSrc, /node-version:\s*'24'/);
+  assert.match(ciSrc, /bun-version:\s*'1\.4\.5'/);
+  assert.match(ciSrc, /tests\/firestore\.rules\.emulator\.mjs/);
+  assert.doesNotMatch(ciSrc, /manyegatv-droid\/pilot-update/);
+});
+
 
 
 

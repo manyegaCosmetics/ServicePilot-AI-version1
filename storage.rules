@@ -1,0 +1,13 @@
+rules_version = '2';
+
+// ServicePilot AI — Default-Deny Firebase Storage Security Rules
+// Active job attachments are stored server-side in Firestore (jobAttachmentContents)
+// behind authenticated Express endpoints. Keep Cloud Storage fully locked down
+// until private IAM-backed bucket access and signed URL issuance are approved.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
