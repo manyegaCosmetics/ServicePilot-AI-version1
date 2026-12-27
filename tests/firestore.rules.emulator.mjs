@@ -912,13 +912,14 @@ test('Phases 1–5: users, organizations, memberships, customers, leads, jobs, a
   await assertFails(getDoc(doc(ownerBDb, 'subscriptions', 'org_a')));
   await assertFails(getDocs(collection(ownerADb, 'subscriptions')));
   await assertSucceeds(getDocs(collection(platformAdminDb, 'subscriptions')));
+  // OrgAdmin cannot change billing mode through a full-document overwrite.
   await assertFails(
     setDoc(doc(ownerADb, 'subscriptions', 'org_a'), {
       orgId: 'org_a',
       plan: 'Starter',
       billingCycle: 'Monthly',
       status: 'Trial',
-      billingMode: 'Development Preview',
+      billingMode: 'Live',
       currency: 'USD',
       updatedAt: serverTimestamp(),
     })
