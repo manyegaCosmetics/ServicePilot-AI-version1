@@ -3946,9 +3946,13 @@ test('AuthContext refreshes ID token after verification, guards workspace creati
   const authCtxSrc = fs.readFileSync(path.resolve(ROOT, 'src/context/AuthContext.tsx'), 'utf-8');
   assert.match(authCtxSrc, /await refreshed\.getIdToken\(true\);/, 'refreshUserAndOrg must force-refresh ID token so Firestore sees updated email_verified claim');
   assert.match(authCtxSrc, /authInitUidRef\.current === nextUser\.uid/, 'onAuthStateChanged must avoid racing with sign-in profile initialization');
+  assert.match(authCtxSrc, /signInInProgressRef\.current/, 'signInWithGoogle and signInEmail must set signInInProgressRef before auth popup/sign-in resolves');
+  assert.match(authCtxSrc, /extractFriendlyError\(err\)/, 'AuthContext loadWorkspace must format Firestore errors cleanly without dumping raw JSON');
   assert.match(authCtxSrc, /if \(!auth\.currentUser\.emailVerified\)/, 'createOrg must verify emailVerified before committing workspace batch');
 
   const fsServiceSrc = fs.readFileSync(path.resolve(ROOT, 'src/services/firestoreService.ts'), 'utf-8');
+  assert.match(fsServiceSrc, /if \(!params\.uid \|\| !\/\^\[a-zA-Z0-9_-\]\{1,128\}\$\/\.test\(params\.uid\)\)/, 'createOrganizationWorkspace must validate uid format');
+  assert.match(fsServiceSrc, /if \(safeOrgName\.length < 2\)/, 'createOrganizationWorkspace must enforce minimum org name length');
   assert.match(fsServiceSrc, /batch\.set\(doc\(db, 'organizations', orgId\), orgPayload\);/);
   assert.match(fsServiceSrc, /batch\.set\(doc\(db, 'memberships', membershipId\), membershipPayload\);/);
   assert.match(fsServiceSrc, /batch\.set\(doc\(db, 'subscriptions', orgId\), subscriptionPayload\);/);
@@ -3956,6 +3960,8 @@ test('AuthContext refreshes ID token after verification, guards workspace creati
 
   const authPagesSrc = fs.readFileSync(path.resolve(ROOT, 'src/components/AuthPages.tsx'), 'utf-8');
   assert.match(authPagesSrc, /extractFriendlyError\(err\)/, 'AuthPages must format Firestore errors cleanly without dumping raw JSON');
+  assert.match(authPagesSrc, /try \{\s*await refreshUserAndOrg\(\);\s*\} catch \(err\) \{\s*setError\(extractFriendlyError\(err\)\);/, 'Verification button must catch refreshUserAndOrg errors cleanly');
+  assert.match(authPagesSrc, /setError\(mapFirebaseAuthError\(e\)\);/, 'Resend verification button must format auth errors via mapFirebaseAuthError');
 });
 
 

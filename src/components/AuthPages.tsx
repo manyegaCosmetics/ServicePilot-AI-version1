@@ -509,26 +509,36 @@ export function OnboardingWorkspace({
           {error && <p className="mt-3 text-xs text-red-700 font-medium">{error}</p>}
           <div className="mt-6 flex flex-col gap-2.5">
             <button
+              disabled={loading}
               onClick={async () => {
                 setError(null);
-                await refreshUserAndOrg();
+                setMsg(null);
+                setLoading(true);
+                try {
+                  await refreshUserAndOrg();
+                } catch (err) {
+                  setError(extractFriendlyError(err));
+                } finally {
+                  setLoading(false);
+                }
               }}
-              className="w-full py-2.5 px-4 bg-[#087FE8] text-white text-sm font-semibold rounded-lg inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-2.5 px-4 bg-[#087FE8] text-white text-sm font-semibold rounded-lg inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
-              <RefreshCw className="w-4 h-4" />
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
               I&apos;ve Verified — Continue
             </button>
             <button
+              disabled={loading}
               onClick={async () => {
                 setError(null);
                 try {
                   await resendVerification();
                   setMsg('Verification email resent.');
                 } catch (e) {
-                  setError(e instanceof Error ? e.message : 'Unable to resend email.');
+                  setError(mapFirebaseAuthError(e));
                 }
               }}
-              className="w-full py-2 px-4 border border-slate-300 text-sm font-medium text-[#09172D] rounded-lg cursor-pointer"
+              className="w-full py-2 px-4 border border-slate-300 text-sm font-medium text-[#09172D] rounded-lg cursor-pointer disabled:opacity-60"
             >
               Resend Verification Email
             </button>

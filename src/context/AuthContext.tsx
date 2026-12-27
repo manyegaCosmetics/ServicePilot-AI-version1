@@ -10,7 +10,7 @@ import {
   signOut,
   type User,
 } from 'firebase/auth';
-import { auth, googleProvider } from '../lib/firebase';
+import { auth, extractFriendlyError, googleProvider } from '../lib/firebase';
 import {
   createOrganizationWorkspace,
   ensureUserProfile,
@@ -78,6 +78,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [orgLoading, setOrgLoading] = useState(false);
   const [orgError, setOrgError] = useState<string | null>(null);
   const authInitUidRef = useRef<string | null>(null);
+  const signInInProgressRef = useRef(false);
 
   const loadWorkspace = useCallback(async (firebaseUser: User, preferredOrgId?: string) => {
     setOrgLoading(true);
@@ -98,7 +99,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setOrg(null);
       }
     } catch (err) {
-      setOrgError(err instanceof Error ? err.message : 'Unable to load organization workspace.');
+      setOrgError(extractFriendlyError(err));
       setOrg(null);
       setMembership(null);
     } finally {
@@ -112,7 +113,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAuthReady(true);
       if (nextUser) {
         // Avoid racing with signInWithGoogle / signInEmail while profile initialization runs
-        if (authInitUidRef.current === nextUser.uid) {
+        if (signInInProgressRef.current || authInitUidRef.current === nextUser.uid) {
           return;
         }
         await loadWorkspace(nextUser);
@@ -127,9 +128,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [loadWorkspace]);
 
   const signInWithGoogle = useCallback(async () => {
-    const cred = await signInWithPopup(auth, googleProvider);
-    authInitUidRef.current = cred.user.uid;
+    signInInProgressRef.current = true;
     try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      authInitUidRef.current = cred.user.uid;
       if (cred.user.emailVerified) {
         await cred.user.getIdToken(false);
         await ensureUserProfile({
@@ -141,14 +143,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await loadWorkspace(cred.user);
     } finally {
       authInitUidRef.current = null;
+      signInInProgressRef.current = false;
     }
   }, [loadWorkspace]);
 
   const signInEmail = useCallback(
     async (email: string, password: string) => {
-      const cred = await signInWithEmailAndPassword(auth, email, password);
-      authInitUidRef.current = cred.user.uid;
+      signInInProgressRef.current = true;
       try {
+        const cred = await signInWithEmailAndPassword(auth, email, password);
+        authInitUidRef.current = cred.user.uid;
         if (cred.user.emailVerified) {
           await cred.user.getIdToken(false);
           await ensureUserProfile({
@@ -160,6 +164,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await loadWorkspace(cred.user);
       } finally {
         authInitUidRef.current = null;
+        signInInProgressRef.current = false;
       }
     },
     [loadWorkspace]

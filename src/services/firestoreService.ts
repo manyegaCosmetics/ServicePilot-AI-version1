@@ -255,6 +255,18 @@ export async function createOrganizationWorkspace(params: {
   taxLabel?: string;
   defaultTaxRate?: number;
 }): Promise<{ org: Organization; membership: Membership }> {
+  if (!params.uid || !/^[a-zA-Z0-9_-]{1,128}$/.test(params.uid)) {
+    throw new Error('Invalid authenticated user identifier.');
+  }
+  const safeOrgName = params.orgName.trim().slice(0, 140);
+  if (safeOrgName.length < 2) {
+    throw new Error('Organization name must be at least 2 characters.');
+  }
+  const safeEmail = (params.email || '').trim().slice(0, 200);
+  const safeDisplayName = (params.displayName || safeEmail.split('@')[0] || 'Owner')
+    .trim()
+    .slice(0, 120);
+
   const orgId = makeSafeId('org');
   const membershipId = `${orgId}_${params.uid}`;
   const batch = writeBatch(db);
@@ -262,9 +274,9 @@ export async function createOrganizationWorkspace(params: {
 
   const orgPayload = stripUndefined({
     id: orgId,
-    name: params.orgName.trim().slice(0, 140),
+    name: safeOrgName,
     trade: (params.trade || 'HVAC').slice(0, 80),
-    email: (params.businessEmail || params.email || '').trim().slice(0, 200),
+    email: (params.businessEmail || safeEmail).trim().slice(0, 200),
     phone: (params.phone || '').trim().slice(0, 40),
     country: (params.country || 'United States').slice(0, 80),
     state: (params.state || 'Texas').slice(0, 80),
@@ -288,8 +300,8 @@ export async function createOrganizationWorkspace(params: {
     orgId,
     userId: params.uid,
     role: 'Owner' as OrgRole,
-    displayName: (params.displayName || params.email.split('@')[0] || 'Owner').slice(0, 120),
-    email: params.email.slice(0, 200),
+    displayName: safeDisplayName,
+    email: safeEmail,
     title: 'Owner',
     status: 'Active' as const,
     createdAt: serverTimestamp(),
@@ -318,8 +330,8 @@ export async function createOrganizationWorkspace(params: {
   } else {
     batch.set(userRef, {
       uid: params.uid,
-      email: params.email.slice(0, 200),
-      displayName: membershipPayload.displayName,
+      email: safeEmail,
+      displayName: safeDisplayName,
       activeOrgId: orgId,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),

@@ -907,11 +907,33 @@ test('Phases 1–5: users, organizations, memberships, customers, leads, jobs, a
   await assertFails(updateDoc(doc(ownerADb, 'activities', 'act_1'), { message: 'tampered' }));
   await assertFails(deleteDoc(doc(ownerADb, 'activities', 'act_1')));
 
-  // subscriptions: org reads own; only PlatformAdmin lists; OrgAdmin cannot self-activate
+  // subscriptions: org reads own; only PlatformAdmin lists; OrgAdmin cannot self-activate or replay initial creation
   await assertSucceeds(getDoc(doc(ownerADb, 'subscriptions', 'org_a')));
   await assertFails(getDoc(doc(ownerBDb, 'subscriptions', 'org_a')));
   await assertFails(getDocs(collection(ownerADb, 'subscriptions')));
   await assertSucceeds(getDocs(collection(platformAdminDb, 'subscriptions')));
+  await assertFails(
+    setDoc(doc(ownerADb, 'subscriptions', 'org_a'), {
+      orgId: 'org_a',
+      plan: 'Starter',
+      billingCycle: 'Monthly',
+      status: 'Trial',
+      billingMode: 'Development Preview',
+      currency: 'USD',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    setDoc(doc(ownerADb, 'subscriptions', 'org_a'), {
+      orgId: 'org_a',
+      plan: 'Enterprise',
+      billingCycle: 'Monthly',
+      status: 'Active',
+      billingMode: 'Live',
+      currency: 'USD',
+      updatedAt: serverTimestamp(),
+    })
+  );
   await assertFails(
     updateDoc(doc(ownerADb, 'subscriptions', 'org_a'), {
       status: 'Active',
