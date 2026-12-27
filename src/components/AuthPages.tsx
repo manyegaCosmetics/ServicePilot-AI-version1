@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle, CheckCircle2, Mail, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { extractFriendlyError } from '../lib/firebase';
 import type { DateFormatOption, PublicRoute, SupportedCurrency } from '../types/domain';
 import { ServicePilotMark } from './BrandUI';
 
@@ -19,7 +20,7 @@ function mapFirebaseAuthError(err: unknown): string {
   if (code === 'auth/weak-password') {
     return 'Password should be at least 6 characters long.';
   }
-  return err instanceof Error ? err.message : 'Authentication failed. Please try again.';
+  return extractFriendlyError(err);
 }
 
 export function LoginPage({
@@ -597,7 +598,7 @@ export function OnboardingWorkspace({
       });
       onCreated?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create organization.');
+      setError(extractFriendlyError(err));
     } finally {
       setLoading(false);
     }

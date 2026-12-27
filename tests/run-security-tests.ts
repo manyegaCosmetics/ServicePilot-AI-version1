@@ -3906,5 +3906,58 @@ test('Phase 17B keeps firebase.json pinned strictly to production ServicePilot d
   }
 });
 
+// ---------------------------------------------------------------------------
+// Registration & User Initialization Security Audit
+// ---------------------------------------------------------------------------
+
+test('Registration rules enforce self-only user get, explicit list denial, no privilege escalation, and atomic org creation', () => {
+  const usersBlock = rulesContent.match(/match \/users\/\{userId\} \{([\s\S]*?)\n    \}/);
+  assert.ok(usersBlock, 'firestore.rules must define match /users/{userId}');
+  const usersRules = usersBlock[1];
+  assert.match(usersRules, /allow get: if isSignedIn\(\) && isValidId\(userId\) && request\.auth\.uid == userId;/);
+  assert.doesNotMatch(usersRules, /allow get:[^;]*resource\.data/, 'users allow get must not read resource.data so missing own doc returns exists() === false');
+  assert.match(usersRules, /allow list: if false;/);
+  assert.match(usersRules, /allow create: if isVerified\(\) && isValidId\(userId\) && request\.auth\.uid == userId/);
+  assert.match(usersRules, /allow delete: if false;/);
+  assert.match(rulesContent, /data\.keys\(\)\.hasOnly\(\['uid', 'email', 'displayName', 'phone', 'activeOrgId', 'createdAt', 'updatedAt'\]\)/);
+
+  const memBlock = rulesContent.match(/match \/memberships\/\{membershipId\} \{([\s\S]*?)\n    \}/);
+  assert.ok(memBlock, 'firestore.rules must define match /memberships/{membershipId}');
+  assert.match(
+    memBlock[1],
+    /!exists\(\/databases\/\$\(database\)\/documents\/organizations\/\$\(incoming\(\)\.orgId\)\)/,
+    'Owner membership self-creation must require a brand-new organization in the same atomic batch'
+  );
+  assert.match(
+    memBlock[1],
+    /existsAfter\(\/databases\/\$\(database\)\/documents\/organizations\/\$\(incoming\(\)\.orgId\)\)/
+  );
+
+  const subBlock = rulesContent.match(/match \/subscriptions\/\{orgId\} \{([\s\S]*?)\n    \}/);
+  assert.ok(subBlock, 'firestore.rules must define match /subscriptions/{orgId}');
+  assert.match(
+    subBlock[1],
+    /!exists\(\/databases\/\$\(database\)\/documents\/organizations\/\$\(orgId\)\)/,
+    'Initial Trial subscription creation must require a brand-new organization in the same atomic batch'
+  );
+});
+
+test('AuthContext refreshes ID token after verification, guards workspace creation, and AuthPages hides raw Firestore JSON', () => {
+  const authCtxSrc = fs.readFileSync(path.resolve(ROOT, 'src/context/AuthContext.tsx'), 'utf-8');
+  assert.match(authCtxSrc, /await refreshed\.getIdToken\(true\);/, 'refreshUserAndOrg must force-refresh ID token so Firestore sees updated email_verified claim');
+  assert.match(authCtxSrc, /authInitUidRef\.current === nextUser\.uid/, 'onAuthStateChanged must avoid racing with sign-in profile initialization');
+  assert.match(authCtxSrc, /if \(!auth\.currentUser\.emailVerified\)/, 'createOrg must verify emailVerified before committing workspace batch');
+
+  const fsServiceSrc = fs.readFileSync(path.resolve(ROOT, 'src/services/firestoreService.ts'), 'utf-8');
+  assert.match(fsServiceSrc, /batch\.set\(doc\(db, 'organizations', orgId\), orgPayload\);/);
+  assert.match(fsServiceSrc, /batch\.set\(doc\(db, 'memberships', membershipId\), membershipPayload\);/);
+  assert.match(fsServiceSrc, /batch\.set\(doc\(db, 'subscriptions', orgId\), subscriptionPayload\);/);
+  assert.match(fsServiceSrc, /await batch\.commit\(\);/);
+
+  const authPagesSrc = fs.readFileSync(path.resolve(ROOT, 'src/components/AuthPages.tsx'), 'utf-8');
+  assert.match(authPagesSrc, /extractFriendlyError\(err\)/, 'AuthPages must format Firestore errors cleanly without dumping raw JSON');
+});
+
+
 
 

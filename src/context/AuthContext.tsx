@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import {
   onAuthStateChanged,
   signInWithPopup,
@@ -77,6 +77,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [memberships, setMemberships] = useState<Membership[]>([]);
   const [orgLoading, setOrgLoading] = useState(false);
   const [orgError, setOrgError] = useState<string | null>(null);
+  const authInitUidRef = useRef<string | null>(null);
 
   const loadWorkspace = useCallback(async (firebaseUser: User, preferredOrgId?: string) => {
     setOrgLoading(true);
@@ -110,6 +111,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(nextUser);
       setAuthReady(true);
       if (nextUser) {
+        // Avoid racing with signInWithGoogle / signInEmail while profile initialization runs
+        if (authInitUidRef.current === nextUser.uid) {
+          return;
+        }
         await loadWorkspace(nextUser);
       } else {
         setOrg(null);
@@ -123,27 +128,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signInWithGoogle = useCallback(async () => {
     const cred = await signInWithPopup(auth, googleProvider);
-    if (cred.user.emailVerified) {
-      await ensureUserProfile({
-        uid: cred.user.uid,
-        email: cred.user.email || '',
-        displayName: cred.user.displayName || 'User',
-      });
+    authInitUidRef.current = cred.user.uid;
+    try {
+      if (cred.user.emailVerified) {
+        await cred.user.getIdToken(false);
+        await ensureUserProfile({
+          uid: cred.user.uid,
+          email: cred.user.email || '',
+          displayName: cred.user.displayName || 'User',
+        });
+      }
+      await loadWorkspace(cred.user);
+    } finally {
+      authInitUidRef.current = null;
     }
-    await loadWorkspace(cred.user);
   }, [loadWorkspace]);
 
   const signInEmail = useCallback(
     async (email: string, password: string) => {
       const cred = await signInWithEmailAndPassword(auth, email, password);
-      if (cred.user.emailVerified) {
-        await ensureUserProfile({
-          uid: cred.user.uid,
-          email: cred.user.email || email,
-          displayName: cred.user.displayName || email.split('@')[0],
-        });
+      authInitUidRef.current = cred.user.uid;
+      try {
+        if (cred.user.emailVerified) {
+          await cred.user.getIdToken(false);
+          await ensureUserProfile({
+            uid: cred.user.uid,
+            email: cred.user.email || email,
+            displayName: cred.user.displayName || email.split('@')[0],
+          });
+        }
+        await loadWorkspace(cred.user);
+      } finally {
+        authInitUidRef.current = null;
       }
-      await loadWorkspace(cred.user);
     },
     [loadWorkspace]
   );
@@ -198,7 +215,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!auth.currentUser) return;
     await auth.currentUser.reload();
     const refreshed = auth.currentUser;
+    // Force a fresh ID token so Firestore rules see the updated email_verified claim immediately
+    await refreshed.getIdToken(true);
     setUser(refreshed);
+    if (refreshed.emailVerified) {
+      await ensureUserProfile({
+        uid: refreshed.uid,
+        email: refreshed.email || '',
+        displayName: refreshed.displayName || refreshed.email?.split('@')[0] || 'User',
+      });
+    }
     await loadWorkspace(refreshed, org?.id);
   }, [loadWorkspace, org?.id]);
 
@@ -218,6 +244,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       defaultTaxRate?: number;
     }) => {
       if (!auth.currentUser) throw new Error('Please sign in first.');
+      if (!auth.currentUser.emailVerified) {
+        throw new Error('Please verify your email address before creating an organization workspace.');
+      }
+      await auth.currentUser.getIdToken(false);
       const created = await createOrganizationWorkspace({
         uid: auth.currentUser.uid,
         email: auth.currentUser.email || '',
@@ -226,7 +256,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       setOrg(created.org);
       setMembership(created.membership);
-      setMemberships((prev) => [created.membership, ...prev]);
+      setMemberships((prev) => [
+        created.membership,
+        ...prev.filter((m) => m.id !== created.membership.id),
+      ]);
       try {
         sessionStorage.removeItem('sp_pending_org');
       } catch {

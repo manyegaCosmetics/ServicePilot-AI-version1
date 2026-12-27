@@ -440,6 +440,7 @@ service cloud.firestore {
     // 1. Users (PII strictly isolated to owner UID)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
       allow create: if isVerified() && isValidId(userId) && request.auth.uid == userId
         && isValidUser(incoming())
         && incoming().uid == request.auth.uid
@@ -492,11 +493,12 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
-          // Org creator establishing their own Owner membership atomically
+          // Org creator establishing their own Owner membership atomically with a new organization
           (membershipId == (incoming().orgId + '_' + request.auth.uid)
             && incoming().userId == request.auth.uid
             && incoming().role == 'Owner'
             && incoming().status == 'Active'
+            && !exists(/databases/$(database)/documents/organizations/$(incoming().orgId))
             && existsAfter(/databases/$(database)/documents/organizations/$(incoming().orgId))
             && getAfter(/databases/$(database)/documents/organizations/$(incoming().orgId)).data.ownerId == request.auth.uid)
           ||
@@ -857,6 +859,7 @@ service cloud.firestore {
         && incoming().status == 'Trial'
         && incoming().billingMode in ['Development Preview', 'Sandbox']
         && incoming().updatedAt == request.time
+        && !exists(/databases/$(database)/documents/organizations/$(orgId))
         && existsAfter(/databases/$(database)/documents/organizations/$(orgId))
         && getAfter(/databases/$(database)/documents/organizations/$(orgId)).data.ownerId == request.auth.uid;
       allow update: if isVerified() && isValidId(orgId)

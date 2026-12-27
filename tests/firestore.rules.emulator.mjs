@@ -443,13 +443,27 @@ test('Config parity: all 68 blueprint/rules collections are covered & named DB m
 // 1. PHASES 1–5 CORE MULTI-TENANT ISOLATION, RBAC, FINANCIAL & AI RULES (18 collections)
 // -----------------------------------------------------------------------------
 test('Phases 1–5: users, organizations, memberships, customers, leads, jobs, appointments, estimates, invoices, activities, subscriptions, counters, approval tokens, AI', async () => {
-  // users: self-only get/create/update, unverified denied, cross-user denied, delete denied
+  // users: self-only get (including non-existent doc), list denied, create/update validated, no privilege escalation, unverified denied, cross-user denied, delete denied
+  const missingOwnUser = await assertSucceeds(getDoc(doc(ownerADb, 'users', 'user_owner_a')));
+  assert.equal(missingOwnUser.exists(), false);
   await assertFails(getDoc(doc(anonDb, 'users', 'user_owner_a')));
+  await assertFails(getDocs(collection(ownerADb, 'users')));
   await assertFails(
     setDoc(doc(unverifiedDb, 'users', 'user_unverified'), {
       uid: 'user_unverified',
       email: 'u@test.com',
       displayName: 'Unverified',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    setDoc(doc(ownerADb, 'users', 'user_owner_a'), {
+      uid: 'user_owner_a',
+      email: 'a@test.com',
+      displayName: 'Owner A',
+      role: 'Owner',
+      isAdmin: true,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     })
@@ -471,7 +485,40 @@ test('Phases 1–5: users, organizations, memberships, customers, leads, jobs, a
       updatedAt: serverTimestamp(),
     })
   );
+  await assertFails(
+    updateDoc(doc(ownerADb, 'users', 'user_owner_a'), {
+      isAdmin: true,
+      updatedAt: serverTimestamp(),
+    })
+  );
   await assertFails(deleteDoc(doc(ownerADb, 'users', 'user_owner_a')));
+
+  // Cannot attach a forged Owner membership to an already-existing organization
+  await assertFails(
+    setDoc(doc(ownerBDb, 'memberships', 'org_a_user_owner_b'), {
+      orgId: 'org_a',
+      userId: 'user_owner_b',
+      role: 'Owner',
+      displayName: 'Attacker',
+      email: 'attacker@test.com',
+      status: 'Active',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  // Cannot retroactively recreate Owner membership even by original ownerId on an existing org
+  await assertFails(
+    setDoc(doc(ownerADb, 'memberships', 'org_a_user_owner_a'), {
+      orgId: 'org_a',
+      userId: 'user_owner_a',
+      role: 'Owner',
+      displayName: 'Owner A',
+      email: 'a@test.com',
+      status: 'Active',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
 
   // organizations: member & active customer can get; OrgB & unauth denied; Admin-only update; delete false
   await assertFails(getDoc(doc(anonDb, 'organizations', 'org_a')));

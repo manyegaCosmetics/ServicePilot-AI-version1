@@ -184,13 +184,24 @@ export async function ensureUserProfile(params: {
   email: string;
   displayName: string;
 }): Promise<UserProfile> {
+  if (!params.uid || !/^[a-zA-Z0-9_-]{1,128}$/.test(params.uid)) {
+    throw new Error('Invalid authenticated user identifier.');
+  }
   const existing = await getUserProfile(params.uid);
   if (existing) return existing;
   const path = `users/${params.uid}`;
+  const safeEmail = (params.email || '').trim().slice(0, 200);
+  const safeDisplayName = (
+    params.displayName ||
+    safeEmail.split('@')[0] ||
+    'User'
+  )
+    .trim()
+    .slice(0, 120);
   const data = {
     uid: params.uid,
-    email: params.email.slice(0, 200),
-    displayName: (params.displayName || params.email.split('@')[0] || 'User').slice(0, 120),
+    email: safeEmail,
+    displayName: safeDisplayName,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
