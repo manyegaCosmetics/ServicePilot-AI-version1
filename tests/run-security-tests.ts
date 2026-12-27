@@ -2,6 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  FORBIDDEN_FIRESTORE_DATABASE_IDS,
+  PRODUCTION_FIREBASE_PROJECT_ID,
+  PRODUCTION_FIRESTORE_DATABASE_ID,
+  resolveAppEnvironment,
+  resolveBackendFirebaseConfig,
+  resolveFrontendFirebaseConfig,
+  validateFirebaseTokenClaims,
+} from '../src/lib/firebaseConfig.ts';
 import { formatCurrency, formatDateString, makeSafeId } from '../src/lib/format.ts';
 import {
   durationMinutesBetween,
@@ -3554,6 +3563,347 @@ test('Phase 15 rate limiter enforces window quota and public contact/webhook end
     webhookResp.status === 401 || webhookResp.status === 503,
     `Expected unsigned webhook to fail closed (401/503), got ${webhookResp.status}`
   );
+});
+
+// ---------------------------------------------------------------------------
+// PHASE 17B — Two-Project Firebase Isolation (Option B)
+// ---------------------------------------------------------------------------
+
+const SAMPLE_STAGING_FRONTEND_ENV = {
+  APP_ENV: 'staging',
+  VITE_FIREBASE_API_KEY: 'staging-public-api-key-placeholder',
+  VITE_FIREBASE_AUTH_DOMAIN: 'servicepilot-staging-demo.firebaseapp.com',
+  VITE_FIREBASE_PROJECT_ID: 'servicepilot-staging-demo',
+  VITE_FIREBASE_STORAGE_BUCKET: 'servicepilot-staging-demo.firebasestorage.app',
+  VITE_FIREBASE_MESSAGING_SENDER_ID: '123456789012',
+  VITE_FIREBASE_APP_ID: '1:123456789012:web:abcdef1234567890',
+  VITE_FIRESTORE_DATABASE_ID: 'servicepilot-staging-db',
+};
+
+const SAMPLE_PROD_FRONTEND_ENV = {
+  APP_ENV: 'production',
+  VITE_FIREBASE_API_KEY: 'prod-public-api-key-placeholder',
+  VITE_FIREBASE_AUTH_DOMAIN: `${PRODUCTION_FIREBASE_PROJECT_ID}.firebaseapp.com`,
+  VITE_FIREBASE_PROJECT_ID: PRODUCTION_FIREBASE_PROJECT_ID,
+  VITE_FIREBASE_STORAGE_BUCKET: `${PRODUCTION_FIREBASE_PROJECT_ID}.firebasestorage.app`,
+  VITE_FIREBASE_MESSAGING_SENDER_ID: '987654321098',
+  VITE_FIREBASE_APP_ID: '1:987654321098:web:0987654321fedcba',
+  VITE_FIRESTORE_DATABASE_ID: PRODUCTION_FIRESTORE_DATABASE_ID,
+};
+
+const SAMPLE_LOCAL_FALLBACK = {
+  apiKey: 'local-dev-public-api-key',
+  authDomain: `${PRODUCTION_FIREBASE_PROJECT_ID}.firebaseapp.com`,
+  projectId: PRODUCTION_FIREBASE_PROJECT_ID,
+  storageBucket: `${PRODUCTION_FIREBASE_PROJECT_ID}.firebasestorage.app`,
+  messagingSenderId: '111222333444',
+  appId: '1:111222333444:web:localdevplaceholder',
+  firestoreDatabaseId: PRODUCTION_FIRESTORE_DATABASE_ID,
+};
+
+test('Phase 17B resolves staging and production Firebase targets strictly from env', () => {
+  assert.equal(resolveAppEnvironment({ VERCEL_ENV: 'preview' }), 'staging');
+  assert.equal(resolveAppEnvironment({ VERCEL_ENV: 'production' }), 'production');
+  assert.equal(resolveAppEnvironment({}), 'development');
+  assert.throws(() => resolveAppEnvironment({ APP_ENV: 'qa-invalid' }), /Invalid APP_ENV/);
+
+  const stgFe = resolveFrontendFirebaseConfig(SAMPLE_STAGING_FRONTEND_ENV, SAMPLE_LOCAL_FALLBACK);
+  assert.equal(stgFe.environment, 'staging');
+  assert.equal(stgFe.source, 'env');
+  assert.equal(stgFe.projectId, 'servicepilot-staging-demo');
+  assert.equal(stgFe.firestoreDatabaseId, 'servicepilot-staging-db');
+
+  const stgBe = resolveBackendFirebaseConfig(
+    {
+      VERCEL_ENV: 'preview',
+      FIREBASE_PROJECT_ID: 'servicepilot-staging-demo',
+      FIRESTORE_DATABASE_ID: 'servicepilot-staging-db',
+      VITE_FIREBASE_PROJECT_ID: 'servicepilot-staging-demo',
+      VITE_FIRESTORE_DATABASE_ID: 'servicepilot-staging-db',
+    },
+    SAMPLE_LOCAL_FALLBACK
+  );
+  assert.equal(stgBe.environment, 'staging');
+  assert.equal(stgBe.source, 'env');
+  assert.equal(stgBe.projectId, 'servicepilot-staging-demo');
+
+  const prodFe = resolveFrontendFirebaseConfig(SAMPLE_PROD_FRONTEND_ENV, SAMPLE_LOCAL_FALLBACK);
+  assert.equal(prodFe.environment, 'production');
+  assert.equal(prodFe.source, 'env');
+  assert.equal(prodFe.projectId, PRODUCTION_FIREBASE_PROJECT_ID);
+  assert.equal(prodFe.firestoreDatabaseId, PRODUCTION_FIRESTORE_DATABASE_ID);
+
+  const prodBe = resolveBackendFirebaseConfig(
+    {
+      VERCEL_ENV: 'production',
+      FIREBASE_PROJECT_ID: PRODUCTION_FIREBASE_PROJECT_ID,
+      FIRESTORE_DATABASE_ID: PRODUCTION_FIRESTORE_DATABASE_ID,
+    },
+    SAMPLE_LOCAL_FALLBACK
+  );
+  assert.equal(prodBe.environment, 'production');
+  assert.equal(prodBe.source, 'env');
+  assert.equal(prodBe.projectId, PRODUCTION_FIREBASE_PROJECT_ID);
+  assert.equal(prodBe.firestoreDatabaseId, PRODUCTION_FIRESTORE_DATABASE_ID);
+});
+
+test('Phase 17B fails closed on missing or partial staging/production config and never silently falls back', () => {
+  // Missing env vars in staging/production must NOT fall back to localFallback
+  assert.throws(
+    () => resolveFrontendFirebaseConfig({ APP_ENV: 'staging' }, SAMPLE_LOCAL_FALLBACK),
+    /Refusing to fall back to production/
+  );
+  assert.throws(
+    () => resolveFrontendFirebaseConfig({ VERCEL_ENV: 'preview' }, SAMPLE_LOCAL_FALLBACK),
+    /Refusing to fall back to production/
+  );
+  assert.throws(
+    () => resolveFrontendFirebaseConfig({ APP_ENV: 'production' }, SAMPLE_LOCAL_FALLBACK),
+    /Refusing to fall back to production/
+  );
+  assert.throws(
+    () => resolveBackendFirebaseConfig({ APP_ENV: 'staging' }, SAMPLE_LOCAL_FALLBACK),
+    /Refusing to fall back to production/
+  );
+  assert.throws(
+    () => resolveBackendFirebaseConfig({ VERCEL_ENV: 'production' }, SAMPLE_LOCAL_FALLBACK),
+    /Refusing to fall back to production/
+  );
+
+  // Partial env vars must fail closed even in development
+  assert.throws(
+    () =>
+      resolveFrontendFirebaseConfig(
+        { VITE_FIREBASE_PROJECT_ID: 'servicepilot-staging-demo' },
+        SAMPLE_LOCAL_FALLBACK
+      ),
+    /Incomplete frontend Firebase configuration/
+  );
+  assert.throws(
+    () =>
+      resolveBackendFirebaseConfig(
+        { FIREBASE_PROJECT_ID: 'servicepilot-staging-demo' },
+        SAMPLE_LOCAL_FALLBACK
+      ),
+    /Incomplete backend Firebase configuration/
+  );
+  assert.throws(
+    () =>
+      resolveBackendFirebaseConfig(
+        { VITE_FIREBASE_PROJECT_ID: 'servicepilot-staging-demo' },
+        SAMPLE_LOCAL_FALLBACK
+      ),
+    /Incomplete backend Firebase configuration/
+  );
+
+  // Pure local development with zero env vars preserves local AI Studio fallback
+  const devFe = resolveFrontendFirebaseConfig({}, SAMPLE_LOCAL_FALLBACK);
+  const devBe = resolveBackendFirebaseConfig({}, SAMPLE_LOCAL_FALLBACK);
+  assert.equal(devFe.environment, 'development');
+  assert.equal(devFe.source, 'local-fallback');
+  assert.equal(devBe.environment, 'development');
+  assert.equal(devBe.source, 'local-fallback');
+});
+
+test('Phase 17B blocks cross-environment targets, forbidden unrelated databases, and frontend/backend mismatches', () => {
+  // Staging cannot target production project, production DB, or production authDomain
+  assert.throws(
+    () =>
+      resolveFrontendFirebaseConfig({
+        ...SAMPLE_STAGING_FRONTEND_ENV,
+        VITE_FIREBASE_PROJECT_ID: PRODUCTION_FIREBASE_PROJECT_ID,
+      }),
+    /Staging environment isolation violation/
+  );
+  assert.throws(
+    () =>
+      resolveFrontendFirebaseConfig({
+        ...SAMPLE_STAGING_FRONTEND_ENV,
+        VITE_FIRESTORE_DATABASE_ID: PRODUCTION_FIRESTORE_DATABASE_ID,
+      }),
+    /Staging environment isolation violation/
+  );
+  assert.throws(
+    () =>
+      resolveFrontendFirebaseConfig({
+        ...SAMPLE_STAGING_FRONTEND_ENV,
+        VITE_FIREBASE_AUTH_DOMAIN: `${PRODUCTION_FIREBASE_PROJECT_ID}.firebaseapp.com`,
+      }),
+    /Staging environment isolation violation/
+  );
+  assert.throws(
+    () =>
+      resolveBackendFirebaseConfig({
+        APP_ENV: 'staging',
+        FIREBASE_PROJECT_ID: PRODUCTION_FIREBASE_PROJECT_ID,
+        FIRESTORE_DATABASE_ID: 'servicepilot-staging-db',
+      }),
+    /Staging environment isolation violation/
+  );
+
+  // Production must match exact production projectId and databaseId
+  assert.throws(
+    () =>
+      resolveBackendFirebaseConfig({
+        APP_ENV: 'production',
+        FIREBASE_PROJECT_ID: 'servicepilot-staging-demo',
+        FIRESTORE_DATABASE_ID: PRODUCTION_FIRESTORE_DATABASE_ID,
+      }),
+    /Production environment configuration mismatch/
+  );
+  assert.throws(
+    () =>
+      resolveBackendFirebaseConfig({
+        APP_ENV: 'production',
+        FIREBASE_PROJECT_ID: PRODUCTION_FIREBASE_PROJECT_ID,
+        FIRESTORE_DATABASE_ID: 'servicepilot-staging-db',
+      }),
+    /Production environment configuration mismatch/
+  );
+
+  // Both unrelated ai-studio-* databases are hard-blocked across all environments
+  assert.equal(FORBIDDEN_FIRESTORE_DATABASE_IDS.size, 2);
+  for (const forbiddenDb of FORBIDDEN_FIRESTORE_DATABASE_IDS) {
+    assert.throws(
+      () =>
+        resolveBackendFirebaseConfig({
+          APP_ENV: 'staging',
+          FIREBASE_PROJECT_ID: 'servicepilot-staging-demo',
+          FIRESTORE_DATABASE_ID: forbiddenDb,
+        }),
+      /Forbidden Firestore databaseId/
+    );
+    assert.throws(
+      () =>
+        resolveBackendFirebaseConfig({
+          APP_ENV: 'production',
+          FIREBASE_PROJECT_ID: PRODUCTION_FIREBASE_PROJECT_ID,
+          FIRESTORE_DATABASE_ID: forbiddenDb,
+        }),
+      /Forbidden Firestore databaseId/
+    );
+  }
+
+  // Frontend vs backend parity mismatches fail closed
+  assert.throws(
+    () =>
+      resolveBackendFirebaseConfig({
+        APP_ENV: 'staging',
+        FIREBASE_PROJECT_ID: 'servicepilot-staging-demo',
+        FIRESTORE_DATABASE_ID: 'servicepilot-staging-db',
+        VITE_FIREBASE_PROJECT_ID: 'servicepilot-other-project',
+        VITE_FIRESTORE_DATABASE_ID: 'servicepilot-staging-db',
+      }),
+    /project ID mismatch/
+  );
+  assert.throws(
+    () =>
+      resolveBackendFirebaseConfig({
+        APP_ENV: 'staging',
+        FIREBASE_PROJECT_ID: 'servicepilot-staging-demo',
+        FIRESTORE_DATABASE_ID: 'servicepilot-staging-db',
+        VITE_FIREBASE_PROJECT_ID: 'servicepilot-staging-demo',
+        VITE_FIRESTORE_DATABASE_ID: 'servicepilot-other-db',
+      }),
+    /database ID mismatch/
+  );
+});
+
+test('Phase 17B rejects cross-environment Firebase ID tokens and invalid claims', () => {
+  const nowSec = 1_750_000_000;
+  const stagingToken = {
+    aud: 'servicepilot-staging-demo',
+    iss: 'https://securetoken.google.com/servicepilot-staging-demo',
+    sub: 'uid_staging_user',
+    email: 'qa@servicepilot-staging.example',
+    email_verified: true,
+    iat: nowSec - 60,
+    exp: nowSec + 3600,
+  };
+  const prodToken = {
+    aud: PRODUCTION_FIREBASE_PROJECT_ID,
+    iss: `https://securetoken.google.com/${PRODUCTION_FIREBASE_PROJECT_ID}`,
+    sub: 'uid_prod_user',
+    email: 'owner@servicepilot.example',
+    email_verified: true,
+    iat: nowSec - 60,
+    exp: nowSec + 3600,
+  };
+
+  // Matching project succeeds
+  assert.equal(
+    validateFirebaseTokenClaims(stagingToken, 'servicepilot-staging-demo', nowSec).uid,
+    'uid_staging_user'
+  );
+  assert.equal(
+    validateFirebaseTokenClaims(prodToken, PRODUCTION_FIREBASE_PROJECT_ID, nowSec).uid,
+    'uid_prod_user'
+  );
+
+  // Staging token rejected by production; production token rejected by staging
+  assert.throws(
+    () => validateFirebaseTokenClaims(stagingToken, PRODUCTION_FIREBASE_PROJECT_ID, nowSec),
+    /audience mismatch/
+  );
+  assert.throws(
+    () => validateFirebaseTokenClaims(prodToken, 'servicepilot-staging-demo', nowSec),
+    /audience mismatch/
+  );
+
+  // Mismatched issuer even if audience matches
+  assert.throws(
+    () =>
+      validateFirebaseTokenClaims(
+        { ...stagingToken, aud: PRODUCTION_FIREBASE_PROJECT_ID },
+        PRODUCTION_FIREBASE_PROJECT_ID,
+        nowSec
+      ),
+    /issuer mismatch/
+  );
+
+  // Expired / future iat / missing sub rejected
+  assert.throws(
+    () =>
+      validateFirebaseTokenClaims(
+        { ...prodToken, exp: nowSec - 1 },
+        PRODUCTION_FIREBASE_PROJECT_ID,
+        nowSec
+      ),
+    /expired/
+  );
+  assert.throws(
+    () =>
+      validateFirebaseTokenClaims(
+        { ...prodToken, iat: nowSec + 600 },
+        PRODUCTION_FIREBASE_PROJECT_ID,
+        nowSec
+      ),
+    /issue timestamp/
+  );
+  assert.throws(
+    () =>
+      validateFirebaseTokenClaims(
+        { ...prodToken, sub: '' },
+        PRODUCTION_FIREBASE_PROJECT_ID,
+        nowSec
+      ),
+    /subject/
+  );
+});
+
+test('Phase 17B keeps firebase.json pinned strictly to production ServicePilot database only', () => {
+  const fbJson = JSON.parse(fs.readFileSync(path.resolve(ROOT, 'firebase.json'), 'utf-8')) as {
+    firestore: Array<{ database: string; rules: string }>;
+  };
+  assert.equal(fbJson.firestore.length, 1);
+  assert.equal(fbJson.firestore[0].database, PRODUCTION_FIRESTORE_DATABASE_ID);
+  assert.equal(fbJson.firestore[0].rules, 'firestore.rules');
+  for (const forbiddenDb of FORBIDDEN_FIRESTORE_DATABASE_IDS) {
+    assert.ok(
+      !fbJson.firestore.some((entry) => entry.database === forbiddenDb),
+      `firebase.json must never reference unrelated database ${forbiddenDb}`
+    );
+  }
 });
 
 

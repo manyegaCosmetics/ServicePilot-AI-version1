@@ -7,6 +7,11 @@ import dns from 'dns';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import {
+  resolveBackendFirebaseConfig,
+  validateFirebaseTokenClaims,
+  type FallbackFirebaseAppletConfig,
+} from './src/lib/firebaseConfig.ts';
+import {
   durationMinutesBetween,
   findScheduleConflicts,
   localDateTimeToUtcIso,
@@ -253,23 +258,26 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 
-interface FirebaseAppletConfig {
-  projectId?: string;
-  firestoreDatabaseId?: string;
-}
-
-let firebaseProjectId = '';
-let firestoreDatabaseId = '(default)';
+let localFallbackFirebaseConfig: FallbackFirebaseAppletConfig | undefined;
 try {
   const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
   if (fs.existsSync(cfgPath)) {
-    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as FirebaseAppletConfig;
-    firebaseProjectId = parsed.projectId || '';
-    firestoreDatabaseId = parsed.firestoreDatabaseId || '(default)';
+    localFallbackFirebaseConfig = JSON.parse(
+      fs.readFileSync(cfgPath, 'utf-8')
+    ) as FallbackFirebaseAppletConfig;
   }
 } catch {
-  firebaseProjectId = '';
+  localFallbackFirebaseConfig = undefined;
 }
+
+// Fail closed in staging, production, or partial-env configurations (never falls back to production).
+// Local AI Studio development with zero Firebase env vars continues using firebase-applet-config.json.
+const resolvedFirebaseConfig = resolveBackendFirebaseConfig(
+  process.env,
+  localFallbackFirebaseConfig
+);
+const firebaseProjectId = resolvedFirebaseConfig.projectId;
+const firestoreDatabaseId = resolvedFirebaseConfig.firestoreDatabaseId;
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -350,27 +358,9 @@ async function verifyFirebaseIdToken(token: string): Promise<VerifiedUser> {
     email_verified?: boolean;
     name?: string;
   };
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (payload.aud !== firebaseProjectId) {
-    throw new Error('Token audience mismatch.');
-  }
-  if (payload.iss !== `https://securetoken.google.com/${firebaseProjectId}`) {
-    throw new Error('Token issuer mismatch.');
-  }
-  if (!payload.sub || typeof payload.sub !== 'string') {
-    throw new Error('Token missing user subject.');
-  }
-  if (!payload.exp || payload.exp < nowSec) {
-    throw new Error('Session token has expired. Please sign in again.');
-  }
-  if (!payload.iat || payload.iat > nowSec + 300) {
-    throw new Error('Invalid token issue timestamp.');
-  }
+  const identity = validateFirebaseTokenClaims(payload, firebaseProjectId);
   return {
-    uid: payload.sub,
-    email: payload.email,
-    emailVerified: payload.email_verified === true,
-    name: payload.name,
+    ...identity,
     rawToken: token,
   };
 }
@@ -687,9 +677,8 @@ const VALID_AI_TASKS = new Set([
   'general',
 ]);
 
-async function startServer() {
-  const app = express();
-  app.set('trust proxy', 1);
+export const app = express();
+app.set('trust proxy', 1);
   // Security headers (X-Frame-Options intentionally omitted for AI Studio preview iframe compatibility)
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -17417,6 +17406,8 @@ STRICT TRUTHFULNESS RULES:
     res.status(500).json({ error: 'An unexpected server error occurred.' });
   });
 
+// Standalone startup (local dev & traditional Node hosts; skipped on Vercel serverless)
+async function startServer() {
   // Frontend serving (Vite dev middleware or static dist/)
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
@@ -17442,7 +17433,11 @@ STRICT TRUTHFULNESS RULES:
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+if (!process.env.VERCEL) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}
+
+export default app;

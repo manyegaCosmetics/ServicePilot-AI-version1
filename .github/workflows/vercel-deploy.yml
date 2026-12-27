@@ -1,0 +1,85 @@
+name: ServicePilot AI — Gated Vercel Deployment
+
+# Manual dispatch only. Never deploys automatically on push until explicitly triggered
+# after Vercel project setup and GitHub Environment secrets are configured.
+on:
+  workflow_dispatch:
+    inputs:
+      target_env:
+        description: 'Deployment target environment (staging preview or production)'
+        required: true
+        type: choice
+        options:
+          - preview
+          - production
+        default: preview
+      confirm_production:
+        description: 'Type DEPLOY_PRODUCTION to authorize a production deployment from main'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  # Strict gate: invokes the full verification suite (lint, build, audit, 89 API/static tests,
+  # and 68-collection Firestore Emulator rules suite). Any failure blocks deployment.
+  verify:
+    uses: ./.github/workflows/firestore-rules-ci.yml
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ github.event.inputs.target_env == 'production' && 'production' || 'staging' }}
+    steps:
+      - name: Validate production deployment guardrails
+        if: ${{ github.event.inputs.target_env == 'production' }}
+        run: |
+          if [ "${{ github.ref }}" != "refs/heads/main" ]; then
+            echo "ERROR: Production deployments are restricted to refs/heads/main (got ${{ github.ref }})."
+            exit 1
+          fi
+          if [ "${{ github.event.inputs.confirm_production }}" != "DEPLOY_PRODUCTION" ]; then
+            echo "ERROR: Missing confirmation string DEPLOY_PRODUCTION."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Verify required Vercel deployment secrets exist
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
+            echo "ERROR: Configure VERCEL_TOKEN, VERCEL_ORG_ID, and VERCEL_PROJECT_ID in GitHub secrets before deploying."
+            exit 1
+          fi
+
+      - name: Deploy to Vercel (gated after passing verification)
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          if [ "${{ github.event.inputs.target_env }}" = "production" ]; then
+            bunx vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+            bunx vercel build --prod --token="$VERCEL_TOKEN"
+            bunx vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+          else
+            bunx vercel pull --yes --environment=preview --token="$VERCEL_TOKEN"
+            bunx vercel build --token="$VERCEL_TOKEN"
+            bunx vercel deploy --prebuilt --token="$VERCEL_TOKEN"
+          fi

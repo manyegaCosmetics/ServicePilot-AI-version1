@@ -5,18 +5,22 @@ on:
   push:
     branches: [main, staging]
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
+      # Node.js 24 LTS satisfies @firebase/rules-unit-testing@6.0.0 (engines >=24.12.0)
+      # and firebase-tools@16.0.1 (engines >=22.0.0 || >=24.0.0).
+      - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
 
       - name: Setup Java JDK 21 (required for Firestore Emulator)
         uses: actions/setup-java@v4
@@ -27,21 +31,43 @@ jobs:
       - name: Install Bun
         uses: oven-sh/setup-bun@v2
 
-      - name: Install dependencies from lockfile
+      - name: Install dependencies from frozen lockfile
         run: bun install --frozen-lockfile
 
       - name: Type check & production build
         run: |
-          npm run lint
-          npm run build
+          bun run lint
+          bun run build
 
-      - name: Dependency audit
+      - name: Dependency security audit
         run: bun audit --json
 
-      - name: Install Firestore rules unit testing (CI only)
-        run: npm install --no-save @firebase/rules-unit-testing firebase-tools
-
-      - name: Run Firestore Emulator security rules suite
+      - name: Run static, engine & API security test suite
+        env:
+          NODE_ENV: production
+          PORT: '3000'
+          TEST_BASE_URL: http://127.0.0.1:3000
         run: |
-          npx firebase emulators:exec --only firestore --project servicepilot-rules-test \
+          set -euo pipefail
+          node server.ts > /tmp/servicepilot-ci-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3000/api/health > /dev/null; then
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "ERROR: Server failed to become healthy within 30 seconds"
+              cat /tmp/servicepilot-ci-server.log
+              exit 1
+            fi
+            sleep 1
+          done
+
+          bunx tsx --test tests/run-security-tests.ts
+
+      - name: Run 68-collection Firestore Emulator security rules suite
+        run: |
+          bunx firebase emulators:exec --only firestore --project servicepilot-rules-test \
             "node --test tests/firestore.rules.emulator.mjs"

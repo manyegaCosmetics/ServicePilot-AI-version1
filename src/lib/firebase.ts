@@ -1,10 +1,33 @@
 import { initializeApp } from 'firebase/app';
 import { browserLocalPersistence, getAuth, GoogleAuthProvider, setPersistence } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import localFallbackFirebaseConfig from '../../firebase-applet-config.json';
+import { resolveFrontendFirebaseConfig } from './firebaseConfig.ts';
 
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const resolvedFirebaseConfig = resolveFrontendFirebaseConfig(
+  import.meta.env,
+  localFallbackFirebaseConfig
+);
+
+export const activeFirebaseEnv = Object.freeze({
+  environment: resolvedFirebaseConfig.environment,
+  projectId: resolvedFirebaseConfig.projectId,
+  firestoreDatabaseId: resolvedFirebaseConfig.firestoreDatabaseId,
+  source: resolvedFirebaseConfig.source,
+});
+
+const app = initializeApp({
+  apiKey: resolvedFirebaseConfig.apiKey,
+  authDomain: resolvedFirebaseConfig.authDomain,
+  projectId: resolvedFirebaseConfig.projectId,
+  storageBucket: resolvedFirebaseConfig.storageBucket,
+  messagingSenderId: resolvedFirebaseConfig.messagingSenderId,
+  appId: resolvedFirebaseConfig.appId,
+  ...(resolvedFirebaseConfig.measurementId
+    ? { measurementId: resolvedFirebaseConfig.measurementId }
+    : {}),
+});
+export const db = getFirestore(app, resolvedFirebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 void setPersistence(auth, browserLocalPersistence).catch(() => {
   // ignore in environments blocking local persistence

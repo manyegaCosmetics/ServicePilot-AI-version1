@@ -39,6 +39,15 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    // Forward only the non-secret Vercel deployment tier so frontend config fails closed
+    // on Preview/Production builds even when VITE_APP_ENV is omitted. Never expose secrets here.
+    ...(process.env.VERCEL_ENV
+      ? {
+          define: {
+            'import.meta.env.VERCEL_ENV': JSON.stringify(process.env.VERCEL_ENV),
+          },
+        }
+      : {}),
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.

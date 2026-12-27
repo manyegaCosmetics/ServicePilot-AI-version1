@@ -1,0 +1,28 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "vite build",
+  "outputDirectory": "dist",
+  "functions": {
+    "server.ts": {
+      "includeFiles": "{firebase-applet-config.json,firestore.rules,firebase-blueprint.json}"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/server.ts"
+    },
+    {
+      "source": "/sites/([^/]+)/sitemap.xml",
+      "destination": "/server.ts"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/server.ts"
+    },
+    {
+      "source": "/((?!api/|sitemap\\.xml|sites/[^/]+/sitemap\\.xml).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
